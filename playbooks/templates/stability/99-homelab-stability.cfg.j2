@@ -1,0 +1,3 @@
+# Managed by Ansible (playbooks/stability.yml).
+# Kernel boot parameters for host stability (applied via update-grub).
+GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} {{ stability_kernel_params | join(' ') }}"

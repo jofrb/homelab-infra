@@ -31,6 +31,17 @@ traefik_acme_email: johan@froeb.se
 # LAN IP, so they reach Traefik on 80/443 the same way LAN clients do.
 traefik_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
 
+# Host stability (playbooks/stability.yml)
+# - nvme_core.default_ps_max_latency_us=0: disables deep APST sleep on WD_BLACK SN850X drives
+# - idle=nomwait: avoids Ryzen 5 5600GT deep C6 idle freezes/resets on Linux
+stability_kernel_params:
+  - nvme_core.default_ps_max_latency_us=0
+  - idle=nomwait
+stability_watchdog_module: sp5100_tco
+stability_runtime_watchdog_sec: 60s
+stability_reboot_watchdog_sec: 2min
+stability_default_timeout_stop_sec: 30s
+
 # Restic / Backblaze B2
 restic_b2_bucket: strutserver-restic-backup
 restic_backup_paths:
