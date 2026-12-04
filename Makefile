@@ -1,8 +1,9 @@
-IMAGE  := homelab-ansible
-DOCKER := docker run --rm -it \
-            -v $(CURDIR):/ansible \
-            -v $(HOME)/.ssh:/root/.ssh:ro \
-            $(IMAGE)
+IMAGE   := homelab-ansible
+TTY     := $(shell [ -t 0 ] && [ -t 1 ] && echo -it)
+DOCKER  := docker run --rm $(TTY) \
+             -v $(CURDIR):/ansible \
+             $(IMAGE)
+ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
 .PHONY: build ping bootstrap check run playbook lint test vault edit-vault view-vault explain
 
@@ -12,27 +13,27 @@ build:
 
 ## Test connectivity — ansible all -m ping
 ping: build
-	$(DOCKER) ansible all -m ping
+	$(ANSIBLE) ansible all -m ping
 
 ## First-time setup: create the ansible user on the server.
 ## Usage: make bootstrap REMOTE_USER=youruser [PRIVATE_KEY=~/.ssh/yourkey]
 ## Without PRIVATE_KEY, falls back to password auth (--ask-pass).
 bootstrap: build
-	$(DOCKER) ansible-playbook playbooks/bootstrap.yml \
+	$(ANSIBLE) ansible-playbook playbooks/bootstrap.yml \
 	  -u $(REMOTE_USER) --ask-become-pass \
 	  $(if $(PRIVATE_KEY),--private-key=$(PRIVATE_KEY),--ask-pass)
 
 ## Dry-run: show what would change without applying
 check: build
-	$(DOCKER) ansible-playbook site.yml --check --diff
+	$(ANSIBLE) ansible-playbook site.yml --check --diff
 
 ## Apply all playbooks
 run: build
-	$(DOCKER) ansible-playbook site.yml
+	$(ANSIBLE) ansible-playbook site.yml
 
 ## Run a single playbook. Usage: make playbook PLAYBOOK=playbooks/foo.yml [ARGS=--ask-vault-pass]
 playbook: build
-	$(DOCKER) ansible-playbook $(PLAYBOOK) $(ARGS)
+	$(ANSIBLE) ansible-playbook $(PLAYBOOK) $(ARGS)
 
 ## Lint the repo with ansible-lint (same check as CI)
 lint: build
