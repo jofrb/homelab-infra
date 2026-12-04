@@ -1,6 +1,8 @@
 ---
 - name: Configure firewall
   import_playbook: playbooks/ufw.yml
+- name: Harden host stability
+  import_playbook: playbooks/stability.yml
 - name: Set up ZFS
   import_playbook: playbooks/zfs.yml
 - name: Install Podman
