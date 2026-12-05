@@ -67,6 +67,18 @@ github_runner_labels: homelab,homeserver
 github_runner_version: "2.338.2"
 github_runner_sha256: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
 
+# Scheduled reminders pushed to ntfy.sh (playbooks/reminders.yml).
+# Reminder entries (`reminders_items`) live in the separate ansible-vault
+# encrypted file group_vars/homelab/reminders.yml (`make edit-reminders`) so
+# token lifetimes and operational reminders stay out of the public repo.
+reminders_schedule: "*-*-* 09:00:00"
+reminders_default_warn_days:
+  - 14
+  - 5
+  - 2
+  - 1
+reminders_overdue_interval_days: 2
+
 # Secrets live in group_vars/homelab/vault.yml (ansible-vault encrypted).
 # Create with: ansible-vault create group_vars/homelab/vault.yml
 # Required keys:
@@ -76,6 +88,6 @@ github_runner_sha256: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d555839
 #   restic_b2_account_key:      <B2 application key>
 #   restic_repository_password: <strong passphrase, e.g. openssl rand -base64 32>
 #   healthchecks_ping_key:      <healthchecks.io project ping key (Settings → Ping key)>
-#   ntfy_topic:                 <ntfy.sh topic for ZED and GitOps push notifications>
+#   ntfy_topic:                 <ntfy.sh topic for ZED, GitOps, and reminder push notifications>
 #   adguard_admin_password:     <strong password for the AdGuard Home web UI>
 #   traefik_cf_dns_api_token:   <Cloudflare account API token: Zone Read + DNS Edit on froeb.se>
