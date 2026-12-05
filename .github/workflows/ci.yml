@@ -28,3 +28,6 @@ jobs:
 
       - name: Run ansible-lint
         run: ansible-lint
+
+      - name: Run syntax check
+        run: ansible-playbook site.yml --syntax-check
