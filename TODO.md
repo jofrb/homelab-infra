@@ -211,11 +211,13 @@ Tasks:
       `adguard_allowed_networks`, not `allowed_networks` (that also opens SSH and
       Immich)
 - [ ] Own iPhone (replaces NextDNS): WireGuard profile with `DNS = 192.168.88.6` and
-      `AllowedIPs = 192.168.88.6/32, 192.168.88.1/32` (the router address is for the
-      pause shortcuts), On-Demand on cellular. The router must not NAT WG→LAN, or
-      AdGuard only sees the router IP. Run NextDNS in parallel for a month before
-      cancelling: away from home the phone has no DNS if the server or home uplink
-      is down
+      `AllowedIPs = 192.168.88.6/32` (or `192.168.88.0/24` for router/LAN access),
+      On-Demand on Cellular + Wi-Fi except home SSID. Decided against exposing DoH
+      (`dns.froeb.se`) over Cloudflare Tunnel — WireGuard keeps DNS completely off
+      the public internet. Confirmed 2026-12-05 that MikroTik currently NATs WG→LAN
+      (Query Log showed `192.168.88.1`); removing that rule is tracked under item 13.
+      Run NextDNS in parallel for a month before cancelling: away from home the phone
+      has no DNS if the server or home uplink is down
 - [ ] Pause switch (router-side, instant): firewall rules at the top of `forward`
       drop traffic from/to addresses in the `paused` list; scripts
       `pause-phone-1`/`resume-phone-1` (and `pause-phones`/`resume-phones`) add or
@@ -414,6 +416,38 @@ Phase 4 — sync and phone
 - **CrowdSec:** intrusion detection, watches logs and auto-bans suspicious IPs — good once services are exposed via Cloudflare Tunnel
 - [ ] Playbook: install and configure Fail2ban
 - [ ] Playbook: deploy CrowdSec
+
+**Network & WireGuard hardening (checked 2026-12-05):**
+- Remote DNS stays strictly over WireGuard — no public `dns.froeb.se` DoH endpoint
+  over Cloudflare Tunnel (keeps DNS off the internet; item 4 stays for externally
+  shared services like `foto.froeb.se`).
+- Confirmed on MikroTik hEX S (`RouterOS 7.25.2`) that `srcnat` rule
+  `out-interface=bridge src-address=10.0.0.0/24` masquerades all WG→LAN traffic as
+  `192.168.88.1` (verified in AdGuard Query Log). That also makes `ufw` treat WG
+  clients as LAN (`192.168.88.0/24`), so SSH (`:22`), direct Immich (`:2283`), and
+  direct AdGuard (`:3000`) currently depend on that NAT rule over WG.
+- `wg0` (`10.0.0.1/24`) is in `interface-list=LAN`, which grants any WG peer full
+  router (`input`) and LAN (`forward`) access (and makes the 4 `(WG)` DNS/DoT/DoQ
+  drop rules duplicates of the 4 `(LAN)` rules).
+- [ ] `ufw` (`group_vars/all.yml`): add only own WireGuard peer `/32` IPs (Mac,
+      iPhone — from `/interface wireguard peers print`) to `allowed_networks` before
+      disabling WG→LAN NAT, so SSH/admin ports stay restricted to own devices rather
+      than all of `10.0.0.0/24`
+- [ ] Router (MikroTik): disable and remove `srcnat` masquerade
+      `out-interface=bridge src-address=10.0.0.0/24`, then verify AdGuard Query Log
+      shows each device's real `10.0.0.x` IP (return traffic already routes via
+      `192.168.88.1`)
+- [ ] Router (MikroTik): restrict `wg0` access to an address list of own `/32` peer
+      IPs instead of adding all of `wg0` to `interface-list=LAN`; clean up the
+      duplicate `(WG)` DNS/DoT/DoQ drop rules
+- [ ] Router config as code: manage MikroTik declaratively instead of manual
+      WinBox/CLI edits — choose between **OpenTofu + `terraform-routeros/routeros`**
+      (RouterOS 7 REST API over `www-ssl` restricted to `192.168.88.0/26`; real
+      plan/drift detection, `routeros_move_items`, incremental `import`) and
+      **Ansible `community.routeros.api_modify`** (API-SSL `8729`, single toolchain).
+      Adopt NAT, WireGuard peers, DHCP reservations, and custom firewall rules first;
+      leave WAN/bridge/management untouched until verified and keep a `/system backup`
+      + MAC-WinBox fallback
 
 ### 14. Changedetection.io — website change monitoring
 
