@@ -157,6 +157,7 @@ ensure_image() {
   fi
   echo "Building ${IMAGE} (Dockerfile/requirements.yml hash ${current_hash:0:12})..." | tee -a "$log_file"
   if ! podman build \
+    --network=host \
     --label managed-by=ansible-gitops \
     -t "$IMAGE" \
     "$REPO_DIR" 2>&1 | tee -a "$log_file"; then
