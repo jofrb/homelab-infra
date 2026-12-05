@@ -5,6 +5,16 @@ on:
   push:
     branches:
       - main
+    # Skip non-deployable docs and repo/CI metadata. Use root-only "*.md"
+    # (not "**/*.md") so deployed templates under playbooks/templates/ still
+    # trigger a deploy.
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".github/**"
+      - "renovate.json"
+      - ".gitignore"
 
 permissions: {}
 
