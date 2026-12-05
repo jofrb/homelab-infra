@@ -47,6 +47,26 @@ restic_b2_bucket: strutserver-restic-backup
 restic_backup_paths:
   - /data/photos
 
+# Pull-based GitOps reconciler (playbooks/gitops.yml)
+# Triggered on merge to main by the private GitHub Actions runner in
+# jofrb/homelab-deploy, plus boot catch-up and a daily drift check.
+gitops_repo_url: https://github.com/jofrb/homelab-infra.git
+gitops_branch: main
+gitops_drift_schedule: "*-*-* 05:00:00"
+gitops_log_retention: 30
+gitops_image_name: localhost/homelab-ansible:latest
+
+# Private GitHub Actions self-hosted runner (playbooks/github-runner.yml)
+# Registered to the private companion repo (jofrb/homelab-deploy), never the
+# public homelab-infra repo.
+github_runner_repo_url: https://github.com/jofrb/homelab-deploy
+github_runner_user: github-runner
+github_runner_dir: /opt/actions-runner
+github_runner_name: "{{ inventory_hostname }}"
+github_runner_labels: homelab,homeserver
+github_runner_version: "2.338.2"
+github_runner_sha256: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
+
 # Secrets live in group_vars/homelab/vault.yml (ansible-vault encrypted).
 # Create with: ansible-vault create group_vars/homelab/vault.yml
 # Required keys:
@@ -56,5 +76,6 @@ restic_backup_paths:
 #   restic_b2_account_key:      <B2 application key>
 #   restic_repository_password: <strong passphrase, e.g. openssl rand -base64 32>
 #   healthchecks_ping_key:      <healthchecks.io project ping key (Settings → Ping key)>
+#   ntfy_topic:                 <ntfy.sh topic for ZED and GitOps push notifications>
 #   adguard_admin_password:     <strong password for the AdGuard Home web UI>
 #   traefik_cf_dns_api_token:   <Cloudflare account API token: Zone Read + DNS Edit on froeb.se>

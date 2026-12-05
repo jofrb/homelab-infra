@@ -1,0 +1,10 @@
+[Unit]
+Description=Ansible GitOps drift detection (--check --diff)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ansible-gitops --check
+SyslogIdentifier=ansible-gitops-drift
+TimeoutStartSec=20min

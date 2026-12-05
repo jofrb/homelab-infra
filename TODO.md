@@ -7,15 +7,24 @@ When picking up work, scan the **In progress** and **Next up** sections.
 
 - **Server:** Ubuntu 24.04.4 LTS, 32 GB RAM, ZFS pool `data` (3.51T, single 4TB NVMe)
 - **VPN:** WireGuard on router, Mac, and phone
-- **Ansible:** Dockerized runner on Mac — image pinned by digest, `ansible==14.6.0`,
-  Galaxy collections pinned in `requirements.yml`. Server-side apt packages
-  (podman, zfsutils-linux, restic) stay unpinned on purpose — Ubuntu's archive only
+- **Ansible & GitOps:** Split-repo GitHub Actions + containerized reconciler on
+  `homeserver` (`playbooks/gitops.yml` + `playbooks/github-runner.yml`) — PRs on
+  public `jofrb/homelab-infra` run `ansible-lint` + `site.yml --syntax-check` on
+  `ubuntu-latest`; merges to `main` dispatch `repository_dispatch` (from a
+  `main`-only `deploy-trigger` environment) to the **private** companion repo
+  `jofrb/homelab-deploy`, whose sandboxed self-hosted runner on `homeserver`
+  invokes a zero-argument root wrapper (`ansible-gitops-trigger`) to pull
+  `origin/main`, build the repo's pinned `Dockerfile` (`python:3.12-slim`
+  digest, `ansible==14.6.0`, Galaxy collections pinned in `requirements.yml`)
+  via Podman, and apply `site.yml` with private deploy logs, `ntfy.sh` alerts,
+  boot catch-up (`ansible-gitops.timer`), and a daily drift check
+  (`ansible-gitops-drift.timer`). Server-side apt packages (`podman`,
+  `zfsutils-linux`, `restic`) stay unpinned on purpose — Ubuntu's archive only
   keeps the latest revision per release, so hardcoding a version there risks
   breaking a from-scratch reprovision later; the OS layer tracks Ubuntu's own
   update cadence instead. Renovate (`renovate.json`) keeps the client-side pins
-  current. Darwin-vs-Linux controller-runtime parity is a separate, deliberately
-  deferred question — see item 18, it stops mattering once the self-hosted runner
-  exists and real applies move there.
+  current. Real applies now run inside the pinned Linux container on the server
+  itself, resolving the Darwin-vs-Linux controller-runtime parity question.
 - **Immich:** Running via Podman Quadlets, accessible at `http://192.168.88.6:2283`
   - ZFS datasets: `data/photos` → `/data/photos` (library), `data/immich` → `/data/immich` (postgres + ML cache)
   - Podman rootless + Quadlets (systemd `.container` units)
@@ -30,6 +39,10 @@ When picking up work, scan the **In progress** and **Next up** sections.
       (97.6 GiB restored to `/data/restic-restore-test`, `diff` against live data clean)
 - [x] Server-down heartbeat: `heartbeat.timer` pings healthchecks.io every 10 min,
       which alerts via ntfy.sh when pings stop (`playbooks/heartbeat.yml`)
+- [x] Ansible GitOps (`playbooks/gitops.yml` + `playbooks/github-runner.yml`):
+      merges to `main` dispatch to private `jofrb/homelab-deploy`, whose
+      sandboxed self-hosted runner on `homeserver` deploys via the pinned Podman
+      container with private logs, boot catch-up, daily drift checks, and `ntfy.sh` alerts
 
 ## In progress
 
@@ -481,30 +494,70 @@ Phase 4 — sync and phone
 - [ ] Playbook: deploy Healthchecks (only if moved to a *different* host)
 - [x] Wire up restic backup + check timers to Healthchecks
 
-### 18. GitHub Actions CI pipeline
+### 18. GitHub Actions CI + Private Runner Ansible GitOps
 
-- PR opened → GitHub-hosted runner → ansible-lint (no server access)
-- PR opened → self-hosted runner → `make check` (dry-run against server, read-only)
-- Merge to main → run `make run` manually (no auto-deploy)
+Architecture decision (2026-12-05):
+- **PR opened on public `jofrb/homelab-infra`** → GitHub-hosted runner
+  (`ubuntu-latest`) → `ansible-lint` + `ansible-playbook site.yml --syntax-check`
+  (no server access, required by the `Main branch` ruleset).
+- **Merge to `main` on `jofrb/homelab-infra`** → `.github/workflows/trigger-deploy.yml`
+  (inside the `main`-only `deploy-trigger` GitHub Environment, zero third-party
+  Actions) sends `repository_dispatch` (`homelab-infra-main-updated`) to the
+  **private** companion repo `jofrb/homelab-deploy`.
+- **Private `jofrb/homelab-deploy`** → runs on the hardened self-hosted runner
+  (`playbooks/github-runner.yml`) on `homeserver` (`github-runner` unprivileged
+  user, systemd sandbox hiding `/data` and all `/etc/*` secret directories,
+  zero third-party Actions), invoking `sudo /usr/local/bin/ansible-gitops-trigger`
+  (zero-argument sudoers rule) which launches `ansible-gitops-deploy.service` in
+  PID 1's clean root namespace to pull `origin/main`, rebuild the pinned
+  `Dockerfile` via Podman when inputs change, apply `site.yml` using a
+  host-local IP-restricted SSH key and on-host vault password, stream private
+  logs back to `jofrb/homelab-deploy`, and push `ntfy.sh` alerts.
+- **Boot catch-up & daily drift check** → `ansible-gitops.timer` catches up any
+  merge missed while the server was powered off (`OnBootSec=2min`), and
+  `ansible-gitops-drift.timer` runs `--check --diff` daily at 05:00 UTC.
+
+Why split-repo private runner instead of alternatives:
+- **Not Argo CD:** Argo CD reconciles Kubernetes manifests against a k8s API
+  server; this homelab is bare-metal Ubuntu + ZFS + Podman Quadlets. (If apps
+  ever move to k3s + Argo CD later, this remains the host-layer GitOps foundation.)
+- **Not a self-hosted runner directly on public `jofrb/homelab-infra`:** A
+  personal public repo cannot isolate a self-hosted runner from outside fork PRs
+  and exposes full deployment logs publicly. Keeping the runner in private
+  `jofrb/homelab-deploy` eliminates both risks while keeping `homelab-infra` public.
 
 Security considerations:
-- Pin all external Actions to commit hash (not `@v4` tags)
-- Renovate keeps pinned Actions current, not Dependabot — Dependabot only covers
-  Actions here, Renovate also handles the Dockerfile digest and Galaxy
-  collections pinned above with one config file (`renovate.json`)
-- Self-hosted runner runs as dedicated user with limited sudo
-- No secrets as GitHub Secrets — vault password + SSH key stay on server
-- Enable "Require approval for outside collaborators"
+- `sha_pinning_required: true` enabled on both `jofrb/homelab-infra` and
+  `jofrb/homelab-deploy`; deploy workflows use zero third-party Actions
+- Renovate keeps pinned Actions, Dockerfile digest, and Ansible pins current
+  with one config file (`renovate.json`)
+- Zero inbound ports and zero server credentials in GitHub Secrets (`vault-password`
+  and IP-restricted SSH key stay `root:root 0600` on `homeserver`, unreadable even
+  by `github-runner`). Only `DEPLOY_DISPATCH_TOKEN` (fine-grained PAT scoped to
+  `contents: write` on `jofrb/homelab-deploy` only) lives in the `main`-only
+  `deploy-trigger` environment
+- Runner registered with a short-lived 1-hour token (`make bootstrap-runner`);
+  no persistent GitHub PAT stored on `homeserver`
+- Enable "Require approval for all outside collaborators" on `jofrb/homelab-infra`
 
 Tasks:
-- [ ] Playbook: install and register GitHub Actions self-hosted runner
-- [ ] `.github/workflows/ci.yml` — lint (GitHub-hosted) + dry-run (self-hosted)
+- [x] Create private companion repo `jofrb/homelab-deploy` with `deploy.yml`
+- [x] Enable `sha_pinning_required: true` on both repos and `main`-only
+      `deploy-trigger` environment on `jofrb/homelab-infra`
+- [x] Playbooks: containerized reconciler (`playbooks/gitops.yml`) + sandboxed
+      private self-hosted runner (`playbooks/github-runner.yml`)
+- [x] `.github/workflows/ci.yml` (`ansible-lint` + `site.yml --syntax-check`)
+      and `.github/workflows/trigger-deploy.yml` (`repository_dispatch`)
+- [x] Harden `immich.yml` and `restic.yml` env templates with `diff: false` + `no_log: true`
 - [x] Pin all Actions to commit hash (already the case in `ci.yml`)
 - [x] Add `renovate.json` (Actions digests, Dockerfile digest, Galaxy collections)
 - [x] Install the Renovate GitHub App on this repo (config alone doesn't run it —
       see item 16 note)
-- [ ] Enable "Require approval for outside collaborators"
-- [ ] Make repo public
+- [x] Make repo public
+- [ ] Add `DEPLOY_DISPATCH_TOKEN` fine-grained PAT (`jofrb/homelab-deploy`
+      `contents: write` only) to the `deploy-trigger` environment on `jofrb/homelab-infra`
+- [ ] Enable "Require approval for all outside collaborators" in GitHub repo
+      Settings → Actions → General on `jofrb/homelab-infra`
 
 ### 19. SOPS secrets migration
 

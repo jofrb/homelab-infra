@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Managed by Ansible (playbooks/gitops.yml).
+#
+# Zero-argument root wrapper invoked via sudo by the sandboxed github-runner
+# user. Triggers ansible-gitops-deploy.service in PID 1's clean root mount
+# namespace (so github-runner never needs access to /etc/ansible-gitops,
+# /data, or Podman), streams the run's journald output back to the private
+# GitHub Actions log, and exits with the service's exact status.
+set -euo pipefail
+
+if [[ $# -ne 0 ]]; then
+  echo "Error: ansible-gitops-trigger accepts no arguments." >&2
+  exit 2
+fi
+
+UNIT="ansible-gitops-deploy.service"
+SINCE="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+echo "Triggering ${UNIT} on $(hostname -s 2>/dev/null || hostname)..."
+
+set +e
+systemctl start "$UNIT"
+rc=$?
+set -e
+
+# Flush journald buffers so the full PLAY RECAP is always captured.
+journalctl --sync 2>/dev/null || true
+
+inv_id="$(systemctl show -p InvocationID --value "$UNIT" 2>/dev/null || true)"
+if [[ -n "$inv_id" ]]; then
+  journalctl "_SYSTEMD_INVOCATION_ID=${inv_id}" --no-pager -o cat || true
+else
+  journalctl -u "$UNIT" --since "$SINCE" --no-pager -o cat || true
+fi
+
+exit "$rc"

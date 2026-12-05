@@ -1,0 +1,12 @@
+[Unit]
+Description=Catch up missed Ansible GitOps changes after server boot
+
+[Timer]
+# Regular deploys are triggered immediately on merge to main by the private
+# GitHub Actions runner (jofrb/homelab-deploy). This timer catches up any merge
+# that occurred while the server was powered off.
+OnBootSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

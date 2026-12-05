@@ -66,6 +66,8 @@
         owner: root
         group: root
         mode: "0600"
+      diff: false
+      no_log: true  # contains DB password and secret key
       notify: Restart Immich
 
     - name: Deploy Podman network Quadlet

@@ -23,3 +23,7 @@
   import_playbook: playbooks/zfs-zed.yml
 - name: Set up knowledge store layout and kb CLI
   import_playbook: playbooks/knowledge.yml
+- name: Set up pull-based Ansible GitOps reconciler
+  import_playbook: playbooks/gitops.yml
+- name: Set up private GitHub Actions self-hosted runner
+  import_playbook: playbooks/github-runner.yml

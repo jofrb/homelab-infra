@@ -1,0 +1,28 @@
+[Unit]
+Description=GitHub Actions self-hosted runner ({{ github_runner_repo_url }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ github_runner_user }}
+Group={{ github_runner_user }}
+WorkingDirectory={{ github_runner_dir }}
+ExecStart={{ github_runner_dir }}/run.sh
+Restart=always
+RestartSec=10
+KillMode=control-group
+SyslogIdentifier=github-runner
+
+# Sandboxing: isolate the runner from host data and service secrets.
+# NoNewPrivileges is deliberately omitted so sudo can invoke the single
+# zero-argument /usr/local/bin/ansible-gitops-trigger wrapper, which starts
+# ansible-gitops-deploy.service in PID 1's clean root mount namespace.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths={{ github_runner_dir }}
+InaccessiblePaths=-/data -/etc/ansible-gitops -/etc/traefik -/etc/restic -/etc/immich
+
+[Install]
+WantedBy=multi-user.target
