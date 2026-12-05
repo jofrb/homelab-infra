@@ -1,0 +1,118 @@
+---
+# Scheduled server-side reminders pushed to ntfy.sh.
+#
+# Tracks upcoming expirations (e.g. GitHub PATs, API tokens) and maintenance
+# dates defined in `reminders_items` (encrypted group_vars/homelab/reminders.yml;
+# edit with `make edit-reminders`). A daily systemd timer checks due dates,
+# notifies on configured lead-time milestones (default 14, 5, 2, 1 days before),
+# and alerts every other day once overdue until the due date is bumped or the
+# entry is removed.
+#
+# Prerequisites:
+#   group_vars/homelab/vault.yml must contain:
+#     ntfy_topic: <ntfy.sh topic>
+#   group_vars/homelab/reminders.yml (ansible-vault encrypted) must define:
+#     reminders_items: [...]
+#
+# Inspect on the server:
+#   make reminders-status
+#   sudo /usr/local/bin/homelab-reminders --dry-run --today 2027-11-21
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/reminders.yml
+
+- name: Set up scheduled reminders to ntfy.sh
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require ntfy_topic in the vault
+      ansible.builtin.assert:
+        that: ntfy_topic is defined
+        fail_msg: "ntfy_topic is missing from group_vars/homelab/vault.yml"
+        quiet: true
+
+    - name: Require reminders_items in encrypted reminders.yml
+      ansible.builtin.assert:
+        that: reminders_items is defined
+        fail_msg: "reminders_items is missing from group_vars/homelab/reminders.yml"
+        quiet: true
+
+    - name: Install python3
+      ansible.builtin.apt:
+        name: python3
+        state: present
+        update_cache: true
+
+    - name: Create reminders config directory
+      ansible.builtin.file:
+        path: /etc/homelab-reminders
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create reminders state directory
+      ansible.builtin.file:
+        path: /var/lib/homelab-reminders
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Deploy reminders environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/reminders/reminders.env.j2"
+        dest: /etc/homelab-reminders/reminders.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true
+
+    - name: Deploy reminders configuration
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/reminders/reminders.json.j2"
+        dest: /etc/homelab-reminders/reminders.json
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true
+
+    - name: Deploy homelab-reminders CLI
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/templates/reminders/homelab-reminders.py"
+        dest: /usr/local/bin/homelab-reminders
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Deploy homelab-reminders systemd units
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/reminders/{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - homelab-reminders.service
+        - homelab-reminders.timer
+      notify: Reload systemd
+
+    - name: Apply pending systemd daemon reload
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start homelab-reminders timer
+      ansible.builtin.systemd:
+        name: homelab-reminders.timer
+        enabled: true
+        state: started
+      # In --check the unit files aren't written yet on first deploy, so the
+      # timer doesn't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

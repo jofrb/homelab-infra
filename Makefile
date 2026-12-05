@@ -5,7 +5,7 @@ DOCKER  := docker run --rm $(TTY) \
              $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
-.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault gitops-status gitops-logs gitops-sync gitops-check explain
+.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders gitops-status gitops-logs gitops-sync gitops-check reminders-status explain
 
 ## Build the Ansible Docker image
 build:
@@ -57,6 +57,14 @@ edit-vault: build
 view-vault: build
 	$(DOCKER) ansible-vault view group_vars/homelab/vault.yml
 
+## Edit group_vars/homelab/reminders.yml in $EDITOR (decrypts and re-encrypts)
+edit-reminders: build
+	$(DOCKER) ansible-vault edit group_vars/homelab/reminders.yml
+
+## Print the decrypted group_vars/homelab/reminders.yml (read-only)
+view-reminders: build
+	$(DOCKER) ansible-vault view group_vars/homelab/reminders.yml
+
 ## One-time setup: deploy GitOps reconciler and register private runner on jofrb/homelab-deploy
 bootstrap-runner: build
 	@TOKEN="$$(gh api -X POST repos/jofrb/homelab-deploy/actions/runners/registration-token --jq .token)" && \
@@ -78,6 +86,10 @@ gitops-sync: build
 gitops-check: build
 	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/ansible-gitops --check"
 
+## Show scheduled reminders and next alert dates on homeserver
+reminders-status: build
+	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/homelab-reminders --status"
+
 ## Show all available make targets with descriptions
 explain:
 	@echo ""
@@ -94,10 +106,13 @@ explain:
 	@echo "  vault CMD='...'             Run an ansible-vault command"
 	@echo "  edit-vault                  Edit group_vars/homelab/vault.yml in \$$EDITOR"
 	@echo "  view-vault                  Print the decrypted group_vars/homelab/vault.yml"
+	@echo "  edit-reminders              Edit group_vars/homelab/reminders.yml in \$$EDITOR"
+	@echo "  view-reminders              Print the decrypted group_vars/homelab/reminders.yml"
 	@echo "  bootstrap-runner            Deploy GitOps + register private GitHub Actions runner"
 	@echo "  gitops-status               Show GitOps reconciler status on homeserver"
 	@echo "  gitops-logs                 Print the last GitOps run log from homeserver"
 	@echo "  gitops-sync                 Trigger an immediate GitOps sync of main on homeserver"
 	@echo "  gitops-check                Run a GitOps drift check (--check --diff) on homeserver"
+	@echo "  reminders-status            Show scheduled reminders and next alert dates on homeserver"
 	@echo "  explain                     Show this help message"
 	@echo ""

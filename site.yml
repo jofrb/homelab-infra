@@ -27,3 +27,5 @@
   import_playbook: playbooks/gitops.yml
 - name: Set up private GitHub Actions self-hosted runner
   import_playbook: playbooks/github-runner.yml
+- name: Set up scheduled reminders to ntfy.sh
+  import_playbook: playbooks/reminders.yml
