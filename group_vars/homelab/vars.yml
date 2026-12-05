@@ -47,6 +47,16 @@ restic_b2_bucket: strutserver-restic-backup
 restic_backup_paths:
   - /data/photos
 
+# Pull-based GitOps reconciler (playbooks/gitops.yml)
+# Polls origin/main over outbound HTTPS and applies site.yml using the repo's
+# pinned Dockerfile via Podman. Zero inbound ports and no public-repo CI runner.
+gitops_repo_url: https://github.com/jofrb/homelab-infra.git
+gitops_branch: main
+gitops_poll_interval: 1min
+gitops_drift_schedule: "*-*-* 05:00:00"
+gitops_log_retention: 30
+gitops_image_name: localhost/homelab-ansible:latest
+
 # Secrets live in group_vars/homelab/vault.yml (ansible-vault encrypted).
 # Create with: ansible-vault create group_vars/homelab/vault.yml
 # Required keys:
@@ -56,5 +66,6 @@ restic_backup_paths:
 #   restic_b2_account_key:      <B2 application key>
 #   restic_repository_password: <strong passphrase, e.g. openssl rand -base64 32>
 #   healthchecks_ping_key:      <healthchecks.io project ping key (Settings → Ping key)>
+#   ntfy_topic:                 <ntfy.sh topic for ZED and GitOps push notifications>
 #   adguard_admin_password:     <strong password for the AdGuard Home web UI>
 #   traefik_cf_dns_api_token:   <Cloudflare account API token: Zone Read + DNS Edit on froeb.se>

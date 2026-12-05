@@ -1,0 +1,195 @@
+---
+# Pull-based GitOps reconciler for this Ansible repository.
+#
+# Polls origin/main over outbound HTTPS every minute via systemd timer. When a
+# new commit lands on main, the server pulls it, builds the repo's pinned
+# Dockerfile image with Podman (cached on Dockerfile + requirements.yml hash),
+# and runs `ansible-playbook site.yml` against itself using a host-local,
+# IP-restricted SSH key and a host-local vault password file.
+#
+# Why pull-based instead of Argo CD or a GitHub Actions self-hosted runner:
+#   - Argo CD reconciles Kubernetes manifests, not bare-metal Ubuntu/Ansible.
+#   - This repo is public; a self-hosted GitHub Actions runner on a personal
+#     public repo cannot be isolated to main and risks executing untrusted PRs.
+#   - Pull-based GitOps needs zero inbound ports, keeps all secrets on-host,
+#     catches up automatically after server downtime, and runs daily drift checks.
+#
+# Prerequisites:
+#   1. playbooks/podman.yml applied first.
+#   2. vault.yml must contain:
+#        ntfy_topic: <ntfy.sh topic>
+#   3. On initial bootstrap from a workstation, .vault_password (or
+#      $ANSIBLE_VAULT_PASSWORD_FILE) is copied once to
+#      /etc/ansible-gitops/vault-password (0600 root:root) if not already present.
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/gitops.yml
+
+- name: Set up pull-based Ansible GitOps reconciler
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require ntfy_topic in the vault
+      ansible.builtin.assert:
+        that: ntfy_topic is defined
+        fail_msg: "ntfy_topic is missing from group_vars/homelab/vault.yml"
+        quiet: true
+
+    - name: Install packages required by GitOps reconciler
+      ansible.builtin.apt:
+        name:
+          - git
+          - curl
+          - openssh-client
+        state: present
+        update_cache: true
+
+    - name: Create GitOps config directory
+      ansible.builtin.file:
+        path: /etc/ansible-gitops
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create GitOps state directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      loop:
+        - /var/lib/ansible-gitops
+        - /var/lib/ansible-gitops/runs
+
+    # Dedicated local-only SSH key so the containerized reconciler can connect
+    # to the ansible user without exposing any external workstation key.
+    - name: Generate dedicated GitOps SSH keypair
+      ansible.builtin.command:
+        cmd: >-
+          ssh-keygen -t ed25519 -N ""
+          -C "ansible-gitops@{{ inventory_hostname }}"
+          -f /etc/ansible-gitops/id_ed25519
+        creates: /etc/ansible-gitops/id_ed25519
+
+    - name: Check whether GitOps SSH public key exists
+      ansible.builtin.stat:
+        path: /etc/ansible-gitops/id_ed25519.pub
+      register: gitops_pubkey_stat
+      check_mode: false
+
+    - name: Ensure GitOps SSH private key permissions
+      ansible.builtin.file:
+        path: /etc/ansible-gitops/id_ed25519
+        owner: root
+        group: root
+        mode: "0600"
+      when: gitops_pubkey_stat.stat.exists or not ansible_check_mode
+
+    - name: Ensure GitOps SSH public key permissions
+      ansible.builtin.file:
+        path: /etc/ansible-gitops/id_ed25519.pub
+        owner: root
+        group: root
+        mode: "0644"
+      when: gitops_pubkey_stat.stat.exists or not ansible_check_mode
+
+    - name: Read GitOps SSH public key
+      ansible.builtin.slurp:
+        src: /etc/ansible-gitops/id_ed25519.pub
+      register: gitops_pubkey
+      when: gitops_pubkey_stat.stat.exists or not ansible_check_mode
+
+    # Restrict the key to loopback and the server's own IP so it is unusable
+    # from any other host even if leaked.
+    - name: Authorize GitOps SSH key for ansible user (host-local only)
+      ansible.posix.authorized_key:
+        user: "{{ ansible_deploy_user }}"
+        key: "{{ gitops_pubkey.content | b64decode | trim }}"
+        key_options: 'from="127.0.0.1,::1,{{ ansible_host }}"'
+        state: present
+      when: gitops_pubkey_stat.stat.exists or not ansible_check_mode
+
+    # Vault password stays on-host only. Seeded once during initial bootstrap
+    # from the workstation; skipped on self-runs where the file already exists.
+    - name: Check whether GitOps vault password exists on server
+      ansible.builtin.stat:
+        path: /etc/ansible-gitops/vault-password
+      register: gitops_vault_password_stat
+      check_mode: false
+
+    - name: Seed GitOps vault password from controller on initial bootstrap
+      ansible.builtin.copy:
+        src: "{{ lookup('ansible.builtin.env', 'ANSIBLE_VAULT_PASSWORD_FILE') | default(inventory_dir ~ '/.vault_password', true) }}"
+        dest: /etc/ansible-gitops/vault-password
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+      when: not gitops_vault_password_stat.stat.exists
+      diff: false
+      no_log: true
+
+    - name: Ensure GitOps vault password permissions
+      ansible.builtin.file:
+        path: /etc/ansible-gitops/vault-password
+        owner: root
+        group: root
+        mode: "0600"
+      when: gitops_vault_password_stat.stat.exists or not ansible_check_mode
+
+    - name: Deploy GitOps environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/gitops/gitops.env.j2"
+        dest: /etc/ansible-gitops/gitops.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true
+
+    - name: Deploy GitOps reconciler script
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/gitops/ansible-gitops.sh.j2"
+        dest: /usr/local/bin/ansible-gitops
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Deploy GitOps systemd units
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/gitops/{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - ansible-gitops.service
+        - ansible-gitops.timer
+        - ansible-gitops-drift.service
+        - ansible-gitops-drift.timer
+      notify: Reload systemd
+
+    # Reload systemd before enabling timers; never restart ansible-gitops.service
+    # from a handler because GitOps may be executing inside that exact unit.
+    - name: Apply pending systemd daemon reload
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start GitOps systemd timers
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - ansible-gitops.timer
+        - ansible-gitops-drift.timer
+      # In --check the unit files aren't written yet on first deploy, so the
+      # timers don't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

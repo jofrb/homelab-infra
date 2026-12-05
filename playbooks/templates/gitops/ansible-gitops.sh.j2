@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+# Managed by Ansible (playbooks/gitops.yml).
+#
+# Pull-based GitOps reconciler for homelab-infra.
+# Polls origin/{{ gitops_branch }} over outbound HTTPS, builds the repo's pinned
+# Dockerfile via Podman when inputs change, and runs `ansible-playbook site.yml`
+# against this host.
+#
+# Modes:
+#   ansible-gitops           Poll origin/{{ gitops_branch }}; apply if SHA changed
+#   ansible-gitops --force   Fetch and apply latest origin/{{ gitops_branch }} unconditionally
+#   ansible-gitops --check   Dry-run (--check --diff) against current checkout for drift detection
+#   ansible-gitops --status  Print current GitOps state and exit
+set -euo pipefail
+
+REPO_URL="{{ gitops_repo_url }}"
+BRANCH="{{ gitops_branch }}"
+IMAGE="{{ gitops_image_name }}"
+LOG_RETENTION="{{ gitops_log_retention }}"
+
+CONF_DIR="/etc/ansible-gitops"
+ENV_FILE="${CONF_DIR}/gitops.env"
+SSH_KEY="${CONF_DIR}/id_ed25519"
+VAULT_PASS="${CONF_DIR}/vault-password"
+
+STATE_DIR="/var/lib/ansible-gitops"
+REPO_DIR="${STATE_DIR}/repo"
+RUNS_DIR="${STATE_DIR}/runs"
+STATE_FILE="${STATE_DIR}/state"
+LAST_LOG="${STATE_DIR}/last-run.log"
+LOCK_FILE="/run/ansible-gitops.lock"
+
+HOST_NAME="$(hostname -s 2>/dev/null || hostname)"
+
+MODE="poll"
+case "${1:-}" in
+  "")       MODE="poll" ;;
+  --force)  MODE="force" ;;
+  --check)  MODE="check" ;;
+  --status) MODE="status" ;;
+  *)
+    echo "Usage: $0 [--force | --check | --status]" >&2
+    exit 2
+    ;;
+esac
+
+# Read a key from the flat KEY=VALUE state file without sourcing/evaluating it.
+state_get() {
+  local key="$1"
+  if [[ ! -f "$STATE_FILE" ]]; then
+    return 0
+  fi
+  awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$STATE_FILE"
+}
+
+write_state() {
+  local tmp
+  tmp="$(mktemp "${STATE_DIR}/.state.XXXXXX")"
+  chmod 0640 "$tmp"
+  cat >"$tmp" <<EOF
+LAST_APPLIED_SHA=${STATE_LAST_APPLIED_SHA}
+LAST_FAILED_SHA=${STATE_LAST_FAILED_SHA}
+LAST_STATUS=${STATE_LAST_STATUS}
+LAST_RUN_AT=${STATE_LAST_RUN_AT}
+LAST_RECAP=${STATE_LAST_RECAP}
+LAST_COMMIT_SUBJECT=${STATE_LAST_COMMIT_SUBJECT}
+IMAGE_INPUT_HASH=${STATE_IMAGE_INPUT_HASH}
+LAST_DRIFT_CHECK_AT=${STATE_LAST_DRIFT_CHECK_AT}
+LAST_DRIFT_STATUS=${STATE_LAST_DRIFT_STATUS}
+EOF
+  mv -f "$tmp" "$STATE_FILE"
+}
+
+load_state() {
+  STATE_LAST_APPLIED_SHA="$(state_get LAST_APPLIED_SHA)"
+  STATE_LAST_FAILED_SHA="$(state_get LAST_FAILED_SHA)"
+  STATE_LAST_STATUS="$(state_get LAST_STATUS)"
+  STATE_LAST_RUN_AT="$(state_get LAST_RUN_AT)"
+  STATE_LAST_RECAP="$(state_get LAST_RECAP)"
+  STATE_LAST_COMMIT_SUBJECT="$(state_get LAST_COMMIT_SUBJECT)"
+  STATE_IMAGE_INPUT_HASH="$(state_get IMAGE_INPUT_HASH)"
+  STATE_LAST_DRIFT_CHECK_AT="$(state_get LAST_DRIFT_CHECK_AT)"
+  STATE_LAST_DRIFT_STATUS="$(state_get LAST_DRIFT_STATUS)"
+}
+
+if [[ "$MODE" == "status" ]]; then
+  load_state
+  printf 'Repository:       %s (%s)\n' "$REPO_URL" "$BRANCH"
+  printf 'Last applied SHA: %s\n' "${STATE_LAST_APPLIED_SHA:-<never>}"
+  printf 'Last commit:      %s\n' "${STATE_LAST_COMMIT_SUBJECT:-<none>}"
+  printf 'Last status:      %s\n' "${STATE_LAST_STATUS:-<none>}"
+  printf 'Last run (UTC):   %s\n' "${STATE_LAST_RUN_AT:-<never>}"
+  printf 'Last recap:       %s\n' "${STATE_LAST_RECAP:-<none>}"
+  if [[ -n "$STATE_LAST_FAILED_SHA" ]]; then
+    printf 'Last failed SHA:  %s\n' "$STATE_LAST_FAILED_SHA"
+  fi
+  printf 'Last drift check: %s (%s)\n' "${STATE_LAST_DRIFT_CHECK_AT:-<never>}" "${STATE_LAST_DRIFT_STATUS:-<none>}"
+  printf 'Last run log:     %s\n' "$(readlink -e "$LAST_LOG" 2>/dev/null || echo '<none>')"
+  exit 0
+fi
+
+# Load notification secrets (0600 root:root).
+NTFY_TOPIC=""
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck source=/dev/null
+  source "$ENV_FILE"
+fi
+
+# Send a push notification to ntfy.sh without exposing the topic in process args.
+notify_ntfy() {
+  local title="$1" priority="$2" tags="$3" body="$4"
+  if [[ -z "${NTFY_TOPIC:-}" ]]; then
+    return 0
+  fi
+  curl -fsS -m 15 --retry 3 -o /dev/null \
+    -H "Title: ${title}" \
+    -H "Priority: ${priority}" \
+    -H "Tags: ${tags}" \
+    --data-raw "$body" \
+    --config - <<< "url = \"https://ntfy.sh/${NTFY_TOPIC}\"" || true
+}
+
+prune_logs() {
+  local keep="$LOG_RETENTION"
+  if [[ ! -d "$RUNS_DIR" ]]; then
+    return 0
+  fi
+  local count=0 f
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    count=$((count + 1))
+    if (( count > keep )); then
+      rm -f -- "$f"
+    fi
+  done < <(ls -1t "${RUNS_DIR}"/*.log 2>/dev/null || true)
+}
+
+ensure_repo_at_sha() {
+  local target_sha="$1"
+  mkdir -p "$STATE_DIR" "$RUNS_DIR" || return 1
+  if [[ ! -d "${REPO_DIR}/.git" ]]; then
+    GIT_TERMINAL_PROMPT=0 git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$REPO_DIR" || return 1
+  elif ! git -C "$REPO_DIR" cat-file -e "${target_sha}^{commit}" 2>/dev/null; then
+    GIT_TERMINAL_PROMPT=0 git -C "$REPO_DIR" remote set-url origin "$REPO_URL" || return 1
+    GIT_TERMINAL_PROMPT=0 git -C "$REPO_DIR" fetch --prune origin "$BRANCH" || return 1
+  fi
+  git -C "$REPO_DIR" checkout --force --detach "$target_sha" || return 1
+  git -C "$REPO_DIR" clean -fdx || return 1
+}
+
+ensure_image() {
+  local log_file="$1"
+  local current_hash
+  current_hash="$(cd "$REPO_DIR" && sha256sum Dockerfile requirements.yml | sha256sum | awk '{print $1}')" || return 1
+  if podman image exists "$IMAGE" && [[ "$current_hash" == "$STATE_IMAGE_INPUT_HASH" ]]; then
+    return 0
+  fi
+  echo "Building ${IMAGE} (Dockerfile/requirements.yml hash ${current_hash:0:12})..." | tee -a "$log_file"
+  if ! podman build \
+    --label managed-by=ansible-gitops \
+    -t "$IMAGE" \
+    "$REPO_DIR" 2>&1 | tee -a "$log_file"; then
+    return 1
+  fi
+  # Remove old dangling layers produced by previous GitOps builds only.
+  podman image prune -f --filter "label=managed-by=ansible-gitops" >/dev/null 2>&1 || true
+  STATE_IMAGE_INPUT_HASH="$current_hash"
+}
+
+run_playbook() {
+  local log_file="$1"
+  shift
+  podman run --rm \
+    --network=host \
+    -v "${REPO_DIR}:/ansible:ro" \
+    -v "${SSH_KEY}:/run/ansible-gitops/id_ed25519:ro" \
+    -v "${VAULT_PASS}:/run/ansible-gitops/vault-password:ro" \
+    -e ANSIBLE_PRIVATE_KEY_FILE=/run/ansible-gitops/id_ed25519 \
+    -e ANSIBLE_VAULT_PASSWORD_FILE=/run/ansible-gitops/vault-password \
+    -e ANSIBLE_FORCE_COLOR=0 \
+    -e ANSIBLE_NOCOLOR=1 \
+    "$IMAGE" \
+    ansible-playbook site.yml "$@" 2>&1 | tee -a "$log_file"
+}
+
+extract_recap() {
+  local log_file="$1"
+  awk '/^PLAY RECAP/{found=1; next} found && /ok=/{gsub(/^[ \t]+|[ \t]+$/, ""); print; exit}' "$log_file"
+}
+
+extract_stat() {
+  local recap="$1" field="$2"
+  awk -v f="$field" '{
+    for (i = 1; i <= NF; i++) {
+      if (index($i, f "=") == 1) {
+        sub("^" f "=", "", $i)
+        print $i
+        exit
+      }
+    }
+  }' <<< "$recap"
+}
+
+# Serialize all reconciler/drift runs.
+exec 9>"$LOCK_FILE"
+if [[ "$MODE" == "poll" ]]; then
+  if ! flock -n 9; then
+    exit 0
+  fi
+else
+  if ! flock -w 600 9; then
+    echo "Timed out waiting for GitOps lock (${LOCK_FILE})." >&2
+    exit 1
+  fi
+fi
+
+for req in "$SSH_KEY" "$VAULT_PASS"; do
+  if [[ ! -r "$req" ]]; then
+    echo "Missing required file: ${req}" >&2
+    exit 1
+  fi
+done
+
+load_state
+
+# Drift check mode: dry-run against the currently applied commit (or remote HEAD).
+if [[ "$MODE" == "check" ]]; then
+  target_sha="${STATE_LAST_APPLIED_SHA}"
+  if [[ -z "$target_sha" ]]; then
+    target_sha="$(GIT_TERMINAL_PROMPT=0 timeout 30 git ls-remote --exit-code "$REPO_URL" "refs/heads/${BRANCH}" | awk '{print $1}')"
+  fi
+  if [[ ! "$target_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Could not resolve commit SHA for drift check." >&2
+    exit 1
+  fi
+  short_sha="${target_sha:0:7}"
+  ts="$(date -u +%Y%m%d-%H%M%S)"
+  mkdir -p "$STATE_DIR" "$RUNS_DIR"
+  log_file="${RUNS_DIR}/${ts}-${short_sha}-check.log"
+  : > "$log_file"
+
+  set +e
+  ensure_repo_at_sha "$target_sha" >> "$log_file" 2>&1 \
+    && ensure_image "$log_file" \
+    && run_playbook "$log_file" --check --diff
+  rc=$?
+  set -e
+
+  prune_logs
+  recap="$(extract_recap "$log_file")"
+  changed="$(extract_stat "$recap" changed)"
+  failed="$(extract_stat "$recap" failed)"
+  unreachable="$(extract_stat "$recap" unreachable)"
+  STATE_LAST_DRIFT_CHECK_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  if (( rc != 0 )) || (( ${failed:-0} > 0 )) || (( ${unreachable:-0} > 0 )); then
+    STATE_LAST_DRIFT_STATUS="failed"
+    write_state
+    tail_msg="$(tail -n 20 "$log_file")"
+    notify_ntfy \
+      "GitOps drift check FAILED on ${HOST_NAME}" \
+      "high" \
+      "rotating_light" \
+      "Commit: ${short_sha}
+Recap: ${recap:-exit ${rc}}
+
+${tail_msg}"
+    exit 1
+  elif (( ${changed:-0} > 0 )); then
+    STATE_LAST_DRIFT_STATUS="drift (changed=${changed})"
+    write_state
+    notify_ntfy \
+      "GitOps drift detected on ${HOST_NAME} (${changed} changed)" \
+      "default" \
+      "warning" \
+      "Commit: ${short_sha}
+Recap: ${recap}
+Inspect: journalctl -u ansible-gitops-drift -n 100
+Reconcile: make gitops-sync"
+    exit 0
+  else
+    STATE_LAST_DRIFT_STATUS="clean"
+    write_state
+    exit 0
+  fi
+fi
+
+# Poll / force mode: query remote branch HEAD via lightweight ls-remote.
+set +e
+ls_out="$(GIT_TERMINAL_PROMPT=0 timeout 30 git ls-remote --exit-code "$REPO_URL" "refs/heads/${BRANCH}" 2>&1)"
+ls_rc=$?
+set -e
+if (( ls_rc != 0 )); then
+  if [[ "$MODE" == "poll" ]]; then
+    # Transient network/GitHub blip: log quietly and retry on next tick.
+    echo "Warning: git ls-remote failed (rc=${ls_rc}): ${ls_out}" >&2
+    exit 0
+  else
+    echo "Error: git ls-remote failed (rc=${ls_rc}): ${ls_out}" >&2
+    exit 1
+  fi
+fi
+
+REMOTE_SHA="$(awk 'NR == 1 { print $1 }' <<< "$ls_out")"
+if [[ ! "$REMOTE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Warning: unexpected ls-remote output: ${ls_out}" >&2
+  [[ "$MODE" == "poll" ]] && exit 0 || exit 1
+fi
+
+if [[ "$MODE" == "poll" ]]; then
+  if [[ "$REMOTE_SHA" == "$STATE_LAST_APPLIED_SHA" ]]; then
+    exit 0
+  fi
+  if [[ "$REMOTE_SHA" == "$STATE_LAST_FAILED_SHA" ]]; then
+    exit 0
+  fi
+fi
+
+short_sha="${REMOTE_SHA:0:7}"
+ts="$(date -u +%Y%m%d-%H%M%S)"
+mkdir -p "$STATE_DIR" "$RUNS_DIR"
+log_file="${RUNS_DIR}/${ts}-${short_sha}.log"
+: > "$log_file"
+start_epoch="$(date +%s)"
+
+echo "GitOps sync starting: ${BRANCH}@${short_sha} (mode=${MODE})" | tee -a "$log_file"
+ensure_repo_at_sha "$REMOTE_SHA" 2>&1 | tee -a "$log_file"
+
+commit_subject="$(git -C "$REPO_DIR" log -1 --format=%s "$REMOTE_SHA" | tr '\r\n' ' ')"
+commit_author="$(git -C "$REPO_DIR" log -1 --format=%an "$REMOTE_SHA" | tr '\r\n' ' ')"
+echo "Commit: ${short_sha} — ${commit_subject} (${commit_author})" | tee -a "$log_file"
+
+set +e
+ensure_image "$log_file"
+rc=$?
+if (( rc == 0 )); then
+  run_playbook "$log_file"
+  rc=$?
+fi
+set -e
+
+end_epoch="$(date +%s)"
+duration="$((end_epoch - start_epoch))"
+ln -sfn "$log_file" "$LAST_LOG"
+prune_logs
+
+recap="$(extract_recap "$log_file")"
+failed="$(extract_stat "$recap" failed)"
+unreachable="$(extract_stat "$recap" unreachable)"
+now_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+STATE_LAST_RUN_AT="$now_utc"
+STATE_LAST_RECAP="${recap:-exit ${rc}}"
+STATE_LAST_COMMIT_SUBJECT="$commit_subject"
+
+if (( rc == 0 )) && (( ${failed:-0} == 0 )) && (( ${unreachable:-0} == 0 )); then
+  STATE_LAST_APPLIED_SHA="$REMOTE_SHA"
+  STATE_LAST_FAILED_SHA=""
+  STATE_LAST_STATUS="ok"
+  write_state
+  echo "GitOps sync succeeded in ${duration}s: ${recap}"
+  notify_ntfy \
+    "GitOps deployed ${short_sha} on ${HOST_NAME}" \
+    "default" \
+    "white_check_mark" \
+    "Commit: ${short_sha} — ${commit_subject}
+Author: ${commit_author}
+Duration: ${duration}s
+Recap: ${recap}"
+  exit 0
+else
+  STATE_LAST_FAILED_SHA="$REMOTE_SHA"
+  STATE_LAST_STATUS="failed"
+  write_state
+  echo "GitOps sync FAILED in ${duration}s (rc=${rc}): ${recap}" >&2
+  tail_msg="$(tail -n 20 "$log_file")"
+  notify_ntfy \
+    "GitOps FAILED ${short_sha} on ${HOST_NAME}" \
+    "high" \
+    "rotating_light" \
+    "Commit: ${short_sha} — ${commit_subject}
+Author: ${commit_author}
+Duration: ${duration}s
+Recap: ${recap:-exit ${rc}}
+Logs: journalctl -u ansible-gitops -n 100
+
+${tail_msg}"
+  exit 1
+fi

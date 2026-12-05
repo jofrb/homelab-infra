@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull-based Ansible GitOps reconciler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ansible-gitops
+SyslogIdentifier=ansible-gitops
+TimeoutStartSec=20min
