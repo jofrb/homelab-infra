@@ -7,7 +7,7 @@ RUN apt-get update \
     && ln -s /usr/bin/vim.tiny /usr/local/bin/vi \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir --default-timeout=120 --retries=10 ansible==14.7.0 ansible-lint==26.11.1
+RUN pip install --no-cache-dir --default-timeout=60 ansible==14.7.0 ansible-lint==26.11.1
 
 WORKDIR /ansible
 
