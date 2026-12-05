@@ -5,7 +5,7 @@ DOCKER  := docker run --rm $(TTY) \
              $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
-.PHONY: build ping bootstrap check run playbook lint test vault edit-vault view-vault gitops-status gitops-logs gitops-sync gitops-check explain
+.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault gitops-status gitops-logs gitops-sync gitops-check explain
 
 ## Build the Ansible Docker image
 build:
@@ -57,6 +57,11 @@ edit-vault: build
 view-vault: build
 	$(DOCKER) ansible-vault view group_vars/homelab/vault.yml
 
+## One-time setup: deploy GitOps reconciler and register private runner on jofrb/homelab-deploy
+bootstrap-runner: build
+	@TOKEN="$$(gh api -X POST repos/jofrb/homelab-deploy/actions/runners/registration-token --jq .token)" && \
+	$(ANSIBLE) ansible-playbook playbooks/gitops.yml playbooks/github-runner.yml -e "github_runner_reg_token=$$TOKEN"
+
 ## Show GitOps reconciler status on homeserver
 gitops-status: build
 	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/ansible-gitops --status"
@@ -89,6 +94,7 @@ explain:
 	@echo "  vault CMD='...'             Run an ansible-vault command"
 	@echo "  edit-vault                  Edit group_vars/homelab/vault.yml in \$$EDITOR"
 	@echo "  view-vault                  Print the decrypted group_vars/homelab/vault.yml"
+	@echo "  bootstrap-runner            Deploy GitOps + register private GitHub Actions runner"
 	@echo "  gitops-status               Show GitOps reconciler status on homeserver"
 	@echo "  gitops-logs                 Print the last GitOps run log from homeserver"
 	@echo "  gitops-sync                 Trigger an immediate GitOps sync of main on homeserver"
