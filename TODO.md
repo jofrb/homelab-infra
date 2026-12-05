@@ -7,12 +7,17 @@ When picking up work, scan the **In progress** and **Next up** sections.
 
 - **Server:** Ubuntu 24.04.4 LTS, 32 GB RAM, ZFS pool `data` (3.51T, single 4TB NVMe)
 - **VPN:** WireGuard on router, Mac, and phone
-- **Ansible & GitOps:** Pull-based containerized GitOps on `homeserver`
-  (`playbooks/gitops.yml`) — `ansible-gitops.timer` polls `origin/main` every
-  minute over outbound HTTPS, builds the repo's pinned `Dockerfile`
-  (`python:3.12-slim` digest, `ansible==14.6.0`, Galaxy collections pinned in
-  `requirements.yml`) via Podman, and applies `site.yml` on every merge to
-  `main` with `ntfy.sh` notifications and a daily drift check
+- **Ansible & GitOps:** Split-repo GitHub Actions + containerized reconciler on
+  `homeserver` (`playbooks/gitops.yml` + `playbooks/github-runner.yml`) — PRs on
+  public `jofrb/homelab-infra` run `ansible-lint` + `site.yml --syntax-check` on
+  `ubuntu-latest`; merges to `main` dispatch `repository_dispatch` (from a
+  `main`-only `deploy-trigger` environment) to the **private** companion repo
+  `jofrb/homelab-deploy`, whose sandboxed self-hosted runner on `homeserver`
+  invokes a zero-argument root wrapper (`ansible-gitops-trigger`) to pull
+  `origin/main`, build the repo's pinned `Dockerfile` (`python:3.12-slim`
+  digest, `ansible==14.6.0`, Galaxy collections pinned in `requirements.yml`)
+  via Podman, and apply `site.yml` with private deploy logs, `ntfy.sh` alerts,
+  boot catch-up (`ansible-gitops.timer`), and a daily drift check
   (`ansible-gitops-drift.timer`). Server-side apt packages (`podman`,
   `zfsutils-linux`, `restic`) stay unpinned on purpose — Ubuntu's archive only
   keeps the latest revision per release, so hardcoding a version there risks
@@ -34,9 +39,10 @@ When picking up work, scan the **In progress** and **Next up** sections.
       (97.6 GiB restored to `/data/restic-restore-test`, `diff` against live data clean)
 - [x] Server-down heartbeat: `heartbeat.timer` pings healthchecks.io every 10 min,
       which alerts via ntfy.sh when pings stop (`playbooks/heartbeat.yml`)
-- [x] Pull-based Ansible GitOps (`playbooks/gitops.yml`): merges to `main`
-      auto-deploy to `homeserver` within 1 min via pinned Podman container, with
-      daily drift checks and ntfy.sh alerts
+- [x] Ansible GitOps (`playbooks/gitops.yml` + `playbooks/github-runner.yml`):
+      merges to `main` dispatch to private `jofrb/homelab-deploy`, whose
+      sandboxed self-hosted runner on `homeserver` deploys via the pinned Podman
+      container with private logs, boot catch-up, daily drift checks, and `ntfy.sh` alerts
 
 ## In progress
 
@@ -488,52 +494,70 @@ Phase 4 — sync and phone
 - [ ] Playbook: deploy Healthchecks (only if moved to a *different* host)
 - [x] Wire up restic backup + check timers to Healthchecks
 
-### 18. GitHub Actions CI + Pull-based Ansible GitOps
+### 18. GitHub Actions CI + Private Runner Ansible GitOps
 
 Architecture decision (2026-12-05):
-- **PR opened → GitHub-hosted runner (`ubuntu-latest`)** → `ansible-lint` +
-  `ansible-playbook site.yml --syntax-check` (no server access, required by the
-  `Main branch` ruleset).
-- **Merge to `main` → pull-based GitOps on `homeserver` (`playbooks/gitops.yml`)**
-  → `ansible-gitops.timer` polls `origin/main` every minute over outbound HTTPS,
-  rebuilds `localhost/homelab-ansible:latest` from the repo's pinned `Dockerfile`
-  when `Dockerfile`/`requirements.yml` change, applies `site.yml` via a
-  host-local IP-restricted SSH key (`from="127.0.0.1,::1,192.168.88.6"`) and
-  on-host vault password, and pushes deploy/failure alerts to `ntfy.sh`.
-- **Daily drift check** → `ansible-gitops-drift.timer` runs `--check --diff` at
-  05:00 UTC and alerts via `ntfy.sh` if live host state drifted from Git.
+- **PR opened on public `jofrb/homelab-infra`** → GitHub-hosted runner
+  (`ubuntu-latest`) → `ansible-lint` + `ansible-playbook site.yml --syntax-check`
+  (no server access, required by the `Main branch` ruleset).
+- **Merge to `main` on `jofrb/homelab-infra`** → `.github/workflows/trigger-deploy.yml`
+  (inside the `main`-only `deploy-trigger` GitHub Environment, zero third-party
+  Actions) sends `repository_dispatch` (`homelab-infra-main-updated`) to the
+  **private** companion repo `jofrb/homelab-deploy`.
+- **Private `jofrb/homelab-deploy`** → runs on the hardened self-hosted runner
+  (`playbooks/github-runner.yml`) on `homeserver` (`github-runner` unprivileged
+  user, systemd sandbox hiding `/data` and all `/etc/*` secret directories,
+  zero third-party Actions), invoking `sudo /usr/local/bin/ansible-gitops-trigger`
+  (zero-argument sudoers rule) which launches `ansible-gitops-deploy.service` in
+  PID 1's clean root namespace to pull `origin/main`, rebuild the pinned
+  `Dockerfile` via Podman when inputs change, apply `site.yml` using a
+  host-local IP-restricted SSH key and on-host vault password, stream private
+  logs back to `jofrb/homelab-deploy`, and push `ntfy.sh` alerts.
+- **Boot catch-up & daily drift check** → `ansible-gitops.timer` catches up any
+  merge missed while the server was powered off (`OnBootSec=2min`), and
+  `ansible-gitops-drift.timer` runs `--check --diff` daily at 05:00 UTC.
 
-Why pull-based GitOps instead of alternatives:
+Why split-repo private runner instead of alternatives:
 - **Not Argo CD:** Argo CD reconciles Kubernetes manifests against a k8s API
-  server; this homelab is bare-metal Ubuntu + ZFS + Podman Quadlets.
-- **Not a GitHub Actions self-hosted runner:** This repo is **public**. Personal
-  public repos lack org-level runner groups, so a self-hosted runner cannot be
-  isolated to `main` and risks executing untrusted fork PRs on the server. Pull
-  mode also catches up automatically after server downtime and provides drift
-  detection.
+  server; this homelab is bare-metal Ubuntu + ZFS + Podman Quadlets. (If apps
+  ever move to k3s + Argo CD later, this remains the host-layer GitOps foundation.)
+- **Not a self-hosted runner directly on public `jofrb/homelab-infra`:** A
+  personal public repo cannot isolate a self-hosted runner from outside fork PRs
+  and exposes full deployment logs publicly. Keeping the runner in private
+  `jofrb/homelab-deploy` eliminates both risks while keeping `homelab-infra` public.
 
 Security considerations:
-- Pin all external Actions to commit hash (not `@v4` tags)
+- `sha_pinning_required: true` enabled on both `jofrb/homelab-infra` and
+  `jofrb/homelab-deploy`; deploy workflows use zero third-party Actions
 - Renovate keeps pinned Actions, Dockerfile digest, and Ansible pins current
   with one config file (`renovate.json`)
-- Zero inbound ports, zero self-hosted runner on a public repo, and no SSH key
-  or server credentials in GitHub Secrets (only `VAULT_PASSWORD` for CI lint/syntax)
-- Enable "Require approval for all outside collaborators" on GitHub Actions
+- Zero inbound ports and zero server credentials in GitHub Secrets (`vault-password`
+  and IP-restricted SSH key stay `root:root 0600` on `homeserver`, unreadable even
+  by `github-runner`). Only `DEPLOY_DISPATCH_TOKEN` (fine-grained PAT scoped to
+  `contents: write` on `jofrb/homelab-deploy` only) lives in the `main`-only
+  `deploy-trigger` environment
+- Runner registered with a short-lived 1-hour token (`make bootstrap-runner`);
+  no persistent GitHub PAT stored on `homeserver`
+- Enable "Require approval for all outside collaborators" on `jofrb/homelab-infra`
 
 Tasks:
-- [x] Playbook: pull-based containerized GitOps reconciler (`playbooks/gitops.yml`)
-      with 1-min `main` poll, daily drift check, and `ntfy.sh` notifications
-- [x] `.github/workflows/ci.yml` — `ansible-lint` + `site.yml --syntax-check`
-      on GitHub-hosted runner
+- [x] Create private companion repo `jofrb/homelab-deploy` with `deploy.yml`
+- [x] Enable `sha_pinning_required: true` on both repos and `main`-only
+      `deploy-trigger` environment on `jofrb/homelab-infra`
+- [x] Playbooks: containerized reconciler (`playbooks/gitops.yml`) + sandboxed
+      private self-hosted runner (`playbooks/github-runner.yml`)
+- [x] `.github/workflows/ci.yml` (`ansible-lint` + `site.yml --syntax-check`)
+      and `.github/workflows/trigger-deploy.yml` (`repository_dispatch`)
+- [x] Harden `immich.yml` and `restic.yml` env templates with `diff: false` + `no_log: true`
 - [x] Pin all Actions to commit hash (already the case in `ci.yml`)
 - [x] Add `renovate.json` (Actions digests, Dockerfile digest, Galaxy collections)
 - [x] Install the Renovate GitHub App on this repo (config alone doesn't run it —
       see item 16 note)
 - [x] Make repo public
-- [ ] Optional: post GitHub Commit Status (`gitops/homeserver`) back to merged
-      commits using a fine-grained PAT (`statuses: write` only) in `vault.yml`
+- [ ] Add `DEPLOY_DISPATCH_TOKEN` fine-grained PAT (`jofrb/homelab-deploy`
+      `contents: write` only) to the `deploy-trigger` environment on `jofrb/homelab-infra`
 - [ ] Enable "Require approval for all outside collaborators" in GitHub repo
-      Settings → Actions → General (prevents unreviewed fork PRs from running CI)
+      Settings → Actions → General on `jofrb/homelab-infra`
 
 ### 19. SOPS secrets migration
 
