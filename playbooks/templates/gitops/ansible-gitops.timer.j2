@@ -1,0 +1,12 @@
+[Unit]
+Description=Poll GitHub main branch for Ansible GitOps changes
+
+[Timer]
+# Catch up after power loss/reboot, then poll origin/{{ gitops_branch }} every
+# {{ gitops_poll_interval }}. Unchanged polls exit in <300ms after git ls-remote.
+OnBootSec=2min
+OnUnitInactiveSec={{ gitops_poll_interval }}
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

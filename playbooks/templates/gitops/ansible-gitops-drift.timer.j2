@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Ansible GitOps drift detection
+
+[Timer]
+# Runs at 05:00 UTC, clear of the 01:30 ZFS scrub and 03:00 restic backup.
+OnCalendar={{ gitops_drift_schedule }}
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target
