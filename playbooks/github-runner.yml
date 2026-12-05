@@ -1,0 +1,170 @@
+---
+# Install and run a hardened GitHub Actions self-hosted runner attached to the
+# PRIVATE companion repository (jofrb/homelab-deploy), never the public
+# homelab-infra repository.
+#
+# Security model:
+#   - Private companion repo eliminates outside fork PRs and keeps deploy logs
+#     private.
+#   - Dedicated unprivileged user `github-runner` (no login shell, no Podman,
+#     systemd sandbox with ProtectSystem=strict, ProtectHome=yes, PrivateTmp=yes,
+#     and InaccessiblePaths hiding /data and all service secret directories).
+#   - Sudoers grants ONLY one zero-argument command:
+#       sudo /usr/local/bin/ansible-gitops-trigger
+#     which launches ansible-gitops-deploy.service in PID 1's clean root
+#     namespace to pull and apply trusted origin/main.
+#   - No persistent GitHub PAT is stored on the server: registration uses a
+#     short-lived (1-hour) token passed once via `-e github_runner_reg_token=...`
+#     (`make bootstrap-runner`).
+#
+# Prerequisites:
+#   1. playbooks/gitops.yml applied first.
+#   2. Private companion repo jofrb/homelab-deploy exists on GitHub.
+#
+# First-time bootstrap (fetches a 1-hour registration token via gh):
+#   make bootstrap-runner
+#
+# Subsequent runs (idempotent, no token needed):
+#   make playbook PLAYBOOK=playbooks/github-runner.yml
+
+- name: Set up private GitHub Actions self-hosted runner
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Install runtime packages required by GitHub Actions runner
+      ansible.builtin.apt:
+        name:
+          - curl
+          - tar
+          - libicu74
+          - libkrb5-3
+          - zlib1g
+        state: present
+        update_cache: true
+
+    - name: Create dedicated unprivileged github-runner system user
+      ansible.builtin.user:
+        name: "{{ github_runner_user }}"
+        system: true
+        shell: /usr/sbin/nologin
+        home: "{{ github_runner_dir }}"
+        create_home: false
+        state: present
+
+    - name: Create GitHub Actions runner directory
+      ansible.builtin.file:
+        path: "{{ github_runner_dir }}"
+        state: directory
+        owner: "{{ github_runner_user }}"
+        group: "{{ github_runner_user }}"
+        mode: "0750"
+
+    - name: Check whether GitHub Actions runner binary is already installed
+      ansible.builtin.stat:
+        path: "{{ github_runner_dir }}/run.sh"
+      register: github_runner_installed_stat
+      check_mode: false
+
+    - name: Download pinned GitHub Actions runner tarball
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz
+        dest: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        checksum: "sha256:{{ github_runner_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not github_runner_installed_stat.stat.exists
+
+    - name: Extract GitHub Actions runner archive
+      ansible.builtin.unarchive:
+        src: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        dest: "{{ github_runner_dir }}"
+        remote_src: true
+        owner: "{{ github_runner_user }}"
+        group: "{{ github_runner_user }}"
+        creates: "{{ github_runner_dir }}/run.sh"
+      when:
+        - not github_runner_installed_stat.stat.exists
+        - not ansible_check_mode
+
+    - name: Remove downloaded GitHub Actions runner tarball
+      ansible.builtin.file:
+        path: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        state: absent
+      when: not github_runner_installed_stat.stat.exists
+
+    # Strictly zero arguments ("") so github-runner can only trigger the
+    # root-owned deploy wrapper that fetches trusted origin/main.
+    - name: Configure locked-down sudoers rule for github-runner
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/github-runner
+        content: |
+          # Managed by Ansible (playbooks/github-runner.yml).
+          Defaults:{{ github_runner_user }} env_reset
+          {{ github_runner_user }} ALL=(root) NOPASSWD: /usr/local/bin/ansible-gitops-trigger ""
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+    - name: Check whether GitHub Actions runner is already registered
+      ansible.builtin.stat:
+        path: "{{ github_runner_dir }}/.runner"
+      register: github_runner_registered_stat
+      check_mode: false
+
+    - name: Register GitHub Actions runner against private homelab-deploy repo
+      ansible.builtin.command:
+        cmd: >-
+          ./config.sh --unattended
+          --url {{ github_runner_repo_url }}
+          --token {{ github_runner_reg_token }}
+          --name {{ github_runner_name }}
+          --labels {{ github_runner_labels }}
+          --replace
+        chdir: "{{ github_runner_dir }}"
+        creates: "{{ github_runner_dir }}/.runner"
+      become: true
+      become_user: "{{ github_runner_user }}"
+      no_log: true  # contains short-lived registration token
+      when:
+        - not github_runner_registered_stat.stat.exists
+        - github_runner_reg_token is defined
+        - github_runner_reg_token | length > 0
+        - not ansible_check_mode
+
+    - name: Deploy hardened GitHub Actions runner systemd unit
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/github-runner/github-runner.service.j2"
+        dest: /etc/systemd/system/github-runner.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    # Never restart github-runner.service from a handler: site.yml runs while
+    # this exact service is executing the deploy job, so restarting it would
+    # kill the active workflow run.
+    - name: Apply pending systemd daemon reload
+      ansible.builtin.meta: flush_handlers
+
+    - name: Re-check whether GitHub Actions runner is registered
+      ansible.builtin.stat:
+        path: "{{ github_runner_dir }}/.runner"
+      register: github_runner_registered_after
+      check_mode: false
+
+    - name: Enable and start GitHub Actions runner service
+      ansible.builtin.systemd:
+        name: github-runner.service
+        enabled: true
+        state: started
+      when: github_runner_registered_after.stat.exists
+      ignore_errors: "{{ ansible_check_mode }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

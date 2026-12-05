@@ -1,12 +1,12 @@
 [Unit]
-Description=Poll GitHub main branch for Ansible GitOps changes
+Description=Catch up missed Ansible GitOps changes after server boot
 
 [Timer]
-# Catch up after power loss/reboot, then poll origin/{{ gitops_branch }} every
-# {{ gitops_poll_interval }}. Unchanged polls exit in <300ms after git ls-remote.
+# Regular deploys are triggered immediately on merge to main by the private
+# GitHub Actions runner (jofrb/homelab-deploy). This timer catches up any merge
+# that occurred while the server was powered off.
 OnBootSec=2min
-OnUnitInactiveSec={{ gitops_poll_interval }}
-AccuracySec=10s
+AccuracySec=15s
 
 [Install]
 WantedBy=timers.target

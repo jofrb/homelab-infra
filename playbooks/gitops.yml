@@ -1,18 +1,15 @@
 ---
 # Pull-based GitOps reconciler for this Ansible repository.
 #
-# Polls origin/main over outbound HTTPS every minute via systemd timer. When a
-# new commit lands on main, the server pulls it, builds the repo's pinned
-# Dockerfile image with Podman (cached on Dockerfile + requirements.yml hash),
-# and runs `ansible-playbook site.yml` against itself using a host-local,
-# IP-restricted SSH key and a host-local vault password file.
+# Triggered immediately on merge to main by the private GitHub Actions runner
+# in jofrb/homelab-deploy (via the zero-argument root wrapper
+# /usr/local/bin/ansible-gitops-trigger), with a boot catch-up timer for merges
+# missed while powered off and a daily drift check (--check --diff).
 #
-# Why pull-based instead of Argo CD or a GitHub Actions self-hosted runner:
-#   - Argo CD reconciles Kubernetes manifests, not bare-metal Ubuntu/Ansible.
-#   - This repo is public; a self-hosted GitHub Actions runner on a personal
-#     public repo cannot be isolated to main and risks executing untrusted PRs.
-#   - Pull-based GitOps needs zero inbound ports, keeps all secrets on-host,
-#     catches up automatically after server downtime, and runs daily drift checks.
+# On each run, the server pulls origin/main over outbound HTTPS, builds the
+# repo's pinned Dockerfile image with Podman (cached on Dockerfile +
+# requirements.yml hash), and runs `ansible-playbook site.yml` against itself
+# using a host-local, IP-restricted SSH key and a host-local vault password.
 #
 # Prerequisites:
 #   1. playbooks/podman.yml applied first.
@@ -158,6 +155,14 @@
         group: root
         mode: "0750"
 
+    - name: Deploy zero-argument GitOps trigger wrapper for github-runner
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/gitops/ansible-gitops-trigger.sh.j2"
+        dest: /usr/local/bin/ansible-gitops-trigger
+        owner: root
+        group: root
+        mode: "0750"
+
     - name: Deploy GitOps systemd units
       ansible.builtin.template:
         src: "{{ playbook_dir }}/templates/gitops/{{ item }}.j2"
@@ -167,12 +172,13 @@
         mode: "0644"
       loop:
         - ansible-gitops.service
+        - ansible-gitops-deploy.service
         - ansible-gitops.timer
         - ansible-gitops-drift.service
         - ansible-gitops-drift.timer
       notify: Reload systemd
 
-    # Reload systemd before enabling timers; never restart ansible-gitops.service
+    # Reload systemd before enabling timers; never restart ansible-gitops*.service
     # from a handler because GitOps may be executing inside that exact unit.
     - name: Apply pending systemd daemon reload
       ansible.builtin.meta: flush_handlers
