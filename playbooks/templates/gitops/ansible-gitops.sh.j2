@@ -171,6 +171,7 @@ run_playbook() {
   local log_file="$1"
   shift
   podman run --rm \
+    --log-driver=none \
     --network=host \
     -v "${REPO_DIR}:/ansible:ro" \
     -v "${SSH_KEY}:/run/ansible-gitops/id_ed25519:ro" \
