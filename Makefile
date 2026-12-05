@@ -5,7 +5,7 @@ DOCKER  := docker run --rm $(TTY) \
              $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
-.PHONY: build ping bootstrap check run playbook lint test vault edit-vault view-vault explain
+.PHONY: build ping bootstrap check run playbook lint test vault edit-vault view-vault gitops-status gitops-logs gitops-sync gitops-check explain
 
 ## Build the Ansible Docker image
 build:
@@ -57,6 +57,22 @@ edit-vault: build
 view-vault: build
 	$(DOCKER) ansible-vault view group_vars/homelab/vault.yml
 
+## Show GitOps reconciler status on homeserver
+gitops-status: build
+	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/ansible-gitops --status"
+
+## Print the last GitOps run log from homeserver
+gitops-logs: build
+	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "cat /var/lib/ansible-gitops/last-run.log"
+
+## Trigger an immediate GitOps sync of origin/main on homeserver
+gitops-sync: build
+	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/ansible-gitops --force"
+
+## Run a GitOps drift check (--check --diff) on homeserver
+gitops-check: build
+	$(ANSIBLE) ansible homeserver -b -m ansible.builtin.command -a "/usr/local/bin/ansible-gitops --check"
+
 ## Show all available make targets with descriptions
 explain:
 	@echo ""
@@ -73,5 +89,9 @@ explain:
 	@echo "  vault CMD='...'             Run an ansible-vault command"
 	@echo "  edit-vault                  Edit group_vars/homelab/vault.yml in \$$EDITOR"
 	@echo "  view-vault                  Print the decrypted group_vars/homelab/vault.yml"
+	@echo "  gitops-status               Show GitOps reconciler status on homeserver"
+	@echo "  gitops-logs                 Print the last GitOps run log from homeserver"
+	@echo "  gitops-sync                 Trigger an immediate GitOps sync of main on homeserver"
+	@echo "  gitops-check                Run a GitOps drift check (--check --diff) on homeserver"
 	@echo "  explain                     Show this help message"
 	@echo ""
