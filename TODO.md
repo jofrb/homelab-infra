@@ -7,15 +7,19 @@ When picking up work, scan the **In progress** and **Next up** sections.
 
 - **Server:** Ubuntu 24.04.4 LTS, 32 GB RAM, ZFS pool `data` (3.51T, single 4TB NVMe)
 - **VPN:** WireGuard on router, Mac, and phone
-- **Ansible:** Dockerized runner on Mac — image pinned by digest, `ansible==14.6.0`,
-  Galaxy collections pinned in `requirements.yml`. Server-side apt packages
-  (podman, zfsutils-linux, restic) stay unpinned on purpose — Ubuntu's archive only
+- **Ansible & GitOps:** Pull-based containerized GitOps on `homeserver`
+  (`playbooks/gitops.yml`) — `ansible-gitops.timer` polls `origin/main` every
+  minute over outbound HTTPS, builds the repo's pinned `Dockerfile`
+  (`python:3.12-slim` digest, `ansible==14.6.0`, Galaxy collections pinned in
+  `requirements.yml`) via Podman, and applies `site.yml` on every merge to
+  `main` with `ntfy.sh` notifications and a daily drift check
+  (`ansible-gitops-drift.timer`). Server-side apt packages (`podman`,
+  `zfsutils-linux`, `restic`) stay unpinned on purpose — Ubuntu's archive only
   keeps the latest revision per release, so hardcoding a version there risks
   breaking a from-scratch reprovision later; the OS layer tracks Ubuntu's own
   update cadence instead. Renovate (`renovate.json`) keeps the client-side pins
-  current. Darwin-vs-Linux controller-runtime parity is a separate, deliberately
-  deferred question — see item 18, it stops mattering once the self-hosted runner
-  exists and real applies move there.
+  current. Real applies now run inside the pinned Linux container on the server
+  itself, resolving the Darwin-vs-Linux controller-runtime parity question.
 - **Immich:** Running via Podman Quadlets, accessible at `http://192.168.88.6:2283`
   - ZFS datasets: `data/photos` → `/data/photos` (library), `data/immich` → `/data/immich` (postgres + ML cache)
   - Podman rootless + Quadlets (systemd `.container` units)
@@ -30,6 +34,9 @@ When picking up work, scan the **In progress** and **Next up** sections.
       (97.6 GiB restored to `/data/restic-restore-test`, `diff` against live data clean)
 - [x] Server-down heartbeat: `heartbeat.timer` pings healthchecks.io every 10 min,
       which alerts via ntfy.sh when pings stop (`playbooks/heartbeat.yml`)
+- [x] Pull-based Ansible GitOps (`playbooks/gitops.yml`): merges to `main`
+      auto-deploy to `homeserver` within 1 min via pinned Podman container, with
+      daily drift checks and ntfy.sh alerts
 
 ## In progress
 
@@ -481,30 +488,52 @@ Phase 4 — sync and phone
 - [ ] Playbook: deploy Healthchecks (only if moved to a *different* host)
 - [x] Wire up restic backup + check timers to Healthchecks
 
-### 18. GitHub Actions CI pipeline
+### 18. GitHub Actions CI + Pull-based Ansible GitOps
 
-- PR opened → GitHub-hosted runner → ansible-lint (no server access)
-- PR opened → self-hosted runner → `make check` (dry-run against server, read-only)
-- Merge to main → run `make run` manually (no auto-deploy)
+Architecture decision (2026-12-05):
+- **PR opened → GitHub-hosted runner (`ubuntu-latest`)** → `ansible-lint` +
+  `ansible-playbook site.yml --syntax-check` (no server access, required by the
+  `Main branch` ruleset).
+- **Merge to `main` → pull-based GitOps on `homeserver` (`playbooks/gitops.yml`)**
+  → `ansible-gitops.timer` polls `origin/main` every minute over outbound HTTPS,
+  rebuilds `localhost/homelab-ansible:latest` from the repo's pinned `Dockerfile`
+  when `Dockerfile`/`requirements.yml` change, applies `site.yml` via a
+  host-local IP-restricted SSH key (`from="127.0.0.1,::1,192.168.88.6"`) and
+  on-host vault password, and pushes deploy/failure alerts to `ntfy.sh`.
+- **Daily drift check** → `ansible-gitops-drift.timer` runs `--check --diff` at
+  05:00 UTC and alerts via `ntfy.sh` if live host state drifted from Git.
+
+Why pull-based GitOps instead of alternatives:
+- **Not Argo CD:** Argo CD reconciles Kubernetes manifests against a k8s API
+  server; this homelab is bare-metal Ubuntu + ZFS + Podman Quadlets.
+- **Not a GitHub Actions self-hosted runner:** This repo is **public**. Personal
+  public repos lack org-level runner groups, so a self-hosted runner cannot be
+  isolated to `main` and risks executing untrusted fork PRs on the server. Pull
+  mode also catches up automatically after server downtime and provides drift
+  detection.
 
 Security considerations:
 - Pin all external Actions to commit hash (not `@v4` tags)
-- Renovate keeps pinned Actions current, not Dependabot — Dependabot only covers
-  Actions here, Renovate also handles the Dockerfile digest and Galaxy
-  collections pinned above with one config file (`renovate.json`)
-- Self-hosted runner runs as dedicated user with limited sudo
-- No secrets as GitHub Secrets — vault password + SSH key stay on server
-- Enable "Require approval for outside collaborators"
+- Renovate keeps pinned Actions, Dockerfile digest, and Ansible pins current
+  with one config file (`renovate.json`)
+- Zero inbound ports, zero self-hosted runner on a public repo, and no SSH key
+  or server credentials in GitHub Secrets (only `VAULT_PASSWORD` for CI lint/syntax)
+- Enable "Require approval for all outside collaborators" on GitHub Actions
 
 Tasks:
-- [ ] Playbook: install and register GitHub Actions self-hosted runner
-- [ ] `.github/workflows/ci.yml` — lint (GitHub-hosted) + dry-run (self-hosted)
+- [x] Playbook: pull-based containerized GitOps reconciler (`playbooks/gitops.yml`)
+      with 1-min `main` poll, daily drift check, and `ntfy.sh` notifications
+- [x] `.github/workflows/ci.yml` — `ansible-lint` + `site.yml --syntax-check`
+      on GitHub-hosted runner
 - [x] Pin all Actions to commit hash (already the case in `ci.yml`)
 - [x] Add `renovate.json` (Actions digests, Dockerfile digest, Galaxy collections)
 - [x] Install the Renovate GitHub App on this repo (config alone doesn't run it —
       see item 16 note)
-- [ ] Enable "Require approval for outside collaborators"
-- [ ] Make repo public
+- [x] Make repo public
+- [ ] Optional: post GitHub Commit Status (`gitops/homeserver`) back to merged
+      commits using a fine-grained PAT (`statuses: write` only) in `vault.yml`
+- [ ] Enable "Require approval for all outside collaborators" in GitHub repo
+      Settings → Actions → General (prevents unreviewed fork PRs from running CI)
 
 ### 19. SOPS secrets migration
 
