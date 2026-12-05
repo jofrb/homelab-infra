@@ -598,6 +598,30 @@ Tasks:
         `mosh <host> -- tmux new -A -s main`
   - [ ] Verify reattach over cellular and across Wi-Fi switches
 
+### 22. Creality K2 Pro — local control (Mainsail) + WAN isolation
+
+- Printer at `192.168.88.52` continuously polls `api.crealitycloud.com` (`A` + `AAAA`,
+  flooding AdGuard Query Log; noted 2026-12-05)
+- Stock firmware already runs modified Klipper with Moonraker (`:7125`) and built-in
+  Fluidd (`:4408`). Moving off Creality Cloud keeps LAN printing and remote access over
+  WireGuard
+- [ ] Router (MikroTik): assign `192.168.88.52` a static DHCP lease and add a `forward`
+      rule blocking its outbound WAN access (keeps LAN + WireGuard working while
+      stopping cloud telemetry and hardcoded fallback DNS)
+- [ ] AdGuard Home: block `||crealitycloud.com^$client=192.168.88.52` and quiet retry
+      spam via Query Log ignored domains (or disable logging for the printer client)
+- [ ] Verify stock Moonraker (`http://192.168.88.52:7125/server/info`) and built-in
+      Fluidd (`http://192.168.88.52:4408`) over LAN; test OrcaSlicer local printing
+- [ ] Decide on Mainsail deployment:
+      - **Server-side (no printer mods):** Podman Quadlet (`ghcr.io/mainsail-crew/mainsail`)
+        behind Traefik at `printer.froeb.se`, proxying Moonraker API/WebSocket paths to
+        `192.168.88.52:7125` (avoids CORS/mixed-content and leaves printer firmware intact)
+      - **On-printer (root):** enable official root on touchscreen (*Settings → Root
+        account information*), back up `/usr/data/printer_data/config`, disable Creality
+        Cloud daemon, and install Mainsail (`:4409`) via a K2 Pro-compatible script —
+        or evaluate `grant0013/K2-OpenKlipper` for full mainline Klipper (verify K2 Pro
+        300×300 mm and CFS support first; avoid K1 scripts)
+
 ## Backlog / polish
 
 - [ ] Pin `ansible_python_interpreter: /usr/bin/python3.12` in `group_vars/all.yml` to silence discovery warning
