@@ -57,6 +57,8 @@
         owner: root
         group: root
         mode: "0600"
+      diff: false
+      no_log: true  # contains B2 credentials and repo password
       notify: Reload systemd
 
     - name: Deploy restic backup script
