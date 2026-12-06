@@ -16,7 +16,7 @@
 #
 # Inspect on the server:
 #   make reminders-status
-#   sudo /usr/local/bin/homelab-reminders --dry-run --today 2027-11-21
+#   sudo /usr/local/bin/homelab-reminders --dry-run --today YYYY-MM-DD
 #
 # Run:
 #   make playbook PLAYBOOK=playbooks/reminders.yml
