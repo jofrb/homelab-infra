@@ -262,7 +262,7 @@ Tasks:
 - [ ] Reminder: progress AdGuard maturity soon. Last touched 2026-10-25; the phone,
       pause switch and kids' items above are what decide when the config is ready
 - [ ] Add `/data/adguard/conf` to the restic backup (config is not in git)
-- [ ] Renovate regex manager for `adguard_version` (Quadlet `.container.j2` files
+- [x] Renovate regex manager for `adguard_version` (Quadlet `.container.j2` files
       aren't picked up by default)
 
 ### 3. Traefik — reverse proxy

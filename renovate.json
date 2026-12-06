@@ -18,6 +18,14 @@
       "matchStrings": ["pip install[^\\n]*?\\bansible-lint==(?<currentValue>[0-9][^\\s\\\\]*)"],
       "depNameTemplate": "ansible-lint",
       "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "AdGuard Home container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["adguard_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "adguard/adguardhome",
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
