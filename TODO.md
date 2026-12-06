@@ -367,9 +367,9 @@ replaceable clients.
 and Codex CLI see identical data. Phone access over WireGuard comes in phase 4.
 
 Phase 1 — structure and history
-- [ ] Create `data/knowledge` ZFS dataset, mount at `/data/knowledge`
-- [ ] Playbook: layout, templates, and `kb` script (new project from template,
-      refuses to overwrite, kebab-case slugs)
+- [x] Create `data/knowledge` ZFS dataset, mount at `/data/knowledge`
+- [x] Playbook: layout, templates, and `kb` script (new project from template,
+      refuses to overwrite, kebab-case slugs) (`playbooks/knowledge.yml`)
 - [ ] Playbook: git auto-commit watcher (`inotify` + debounce, systemd path unit).
       Every change is committed, so there's an audit trail whichever client wrote it
 - [ ] Extend restic → B2 to `/data/knowledge` with its own tag (after item 1 is
@@ -538,7 +538,7 @@ Security considerations:
   `deploy-trigger` environment
 - Runner registered with a short-lived 1-hour token (`make bootstrap-runner`);
   no persistent GitHub PAT stored on `homeserver`
-- Enable "Require approval for all outside collaborators" on `jofrb/homelab-infra`
+- "Require approval for all outside collaborators" enabled on `jofrb/homelab-infra`
 
 Tasks:
 - [x] Create private companion repo `jofrb/homelab-deploy` with `deploy.yml`
@@ -554,9 +554,9 @@ Tasks:
 - [x] Install the Renovate GitHub App on this repo (config alone doesn't run it —
       see item 16 note)
 - [x] Make repo public
-- [ ] Add `DEPLOY_DISPATCH_TOKEN` fine-grained PAT (`jofrb/homelab-deploy`
+- [x] Add `DEPLOY_DISPATCH_TOKEN` fine-grained PAT (`jofrb/homelab-deploy`
       `contents: write` only) to the `deploy-trigger` environment on `jofrb/homelab-infra`
-- [ ] Enable "Require approval for all outside collaborators" in GitHub repo
+- [x] Enable "Require approval for all outside collaborators" in GitHub repo
       Settings → Actions → General on `jofrb/homelab-infra`
 
 ### 19. SOPS secrets migration
