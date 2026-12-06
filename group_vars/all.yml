@@ -1,5 +1,8 @@
 # Shared variables for all hosts
 
+# Explicit remote Python interpreter on Ubuntu 24.04 hosts (silences discovery warning).
+ansible_python_interpreter: /usr/bin/python3.12
+
 # The dedicated Ansible system user created by bootstrap.yml.
 # Must match ansible_user in inventory.yml / ansible.cfg.
 ansible_deploy_user: ansible
