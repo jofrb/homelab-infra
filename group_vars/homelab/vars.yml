@@ -31,6 +31,12 @@ traefik_acme_email: johan@froeb.se
 # LAN IP, so they reach Traefik on 80/443 the same way LAN clients do.
 traefik_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
 
+# SSH daemon hardening (playbooks/sshd.yml): users that must have a non-empty
+# authorized_keys file before PasswordAuthentication is disabled.
+sshd_require_key_users:
+  - u1frob
+  - "{{ ansible_deploy_user }}"
+
 # Host stability (playbooks/stability.yml)
 # - nvme_core.default_ps_max_latency_us=0: disables deep APST sleep on WD_BLACK SN850X drives
 # - idle=nomwait: avoids Ryzen 5 5600GT deep C6 idle freezes/resets on Linux

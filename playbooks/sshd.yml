@@ -1,0 +1,54 @@
+---
+# Harden the OpenSSH daemon by disabling password authentication.
+#
+# Drops /etc/ssh/sshd_config.d/10-disable-password-auth.conf so it sorts before
+# Ubuntu's 50-cloud-init.conf (OpenSSH uses first-match-wins). Refuses to apply
+# unless every user in sshd_require_key_users already has a non-empty
+# authorized_keys file, preventing accidental lockout on a fresh reprovision.
+#
+# Run:
+#   ansible-playbook playbooks/sshd.yml
+
+- name: Harden SSH daemon
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Check authorized_keys for required SSH users
+      ansible.builtin.stat:
+        path: "/home/{{ item }}/.ssh/authorized_keys"
+      loop: "{{ sshd_require_key_users }}"
+      register: sshd_authorized_keys_stat
+
+    - name: Require non-empty authorized_keys before disabling password auth
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.size > 0
+        fail_msg: >-
+          Refusing to disable SSH PasswordAuthentication:
+          /home/{{ item.item }}/.ssh/authorized_keys is missing or empty
+        quiet: true
+      loop: "{{ sshd_authorized_keys_stat.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Deploy sshd drop-in disabling password authentication
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-disable-password-auth.conf
+        content: |
+          # Managed by Ansible (playbooks/sshd.yml).
+          # Ordered before 50-cloud-init.conf (OpenSSH uses first-match-wins).
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload ssh
+
+  handlers:
+    - name: Reload ssh
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
