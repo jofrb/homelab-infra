@@ -1,0 +1,4 @@
+# Checked-in SSH host keys for Ansible (referenced by ansible.cfg).
+# Refresh after a full server rebuild:
+#   ssh-keyscan -t ed25519 192.168.88.6
+192.168.88.6 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK7btsZDJXr42Rlnug4ZWWUoNk1t+u+mQVLRPncKGipQ
