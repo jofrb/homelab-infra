@@ -626,7 +626,7 @@ Tasks:
 
 - [ ] Pin `ansible_python_interpreter: /usr/bin/python3.12` in `group_vars/all.yml` to silence discovery warning
 - [x] Update `allowed_networks` in `group_vars/all.yml` — `192.168.88.0/24`
-- [ ] Disable `PasswordAuthentication` in sshd for u1frob (after confirming key auth works)
+- [x] Disable `PasswordAuthentication` in sshd for u1frob (after confirming key auth works) (`playbooks/sshd.yml`)
 - [ ] Save `~/.ssh/ansible` private key to Bitwarden as a secure note (currently only on this Mac)
 - [ ] Replace `ansible.cfg` `host_key_checking = False` with a checked-in `known_hosts` once server is stable
 - [ ] Immich CLI on Mac for bulk photo import (`npm install -g @immich/cli`)
