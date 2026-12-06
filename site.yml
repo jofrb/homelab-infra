@@ -1,6 +1,8 @@
 ---
 - name: Configure firewall
   import_playbook: playbooks/ufw.yml
+- name: Harden SSH daemon
+  import_playbook: playbooks/sshd.yml
 - name: Harden host stability
   import_playbook: playbooks/stability.yml
 - name: Set up ZFS
