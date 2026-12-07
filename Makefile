@@ -1,6 +1,8 @@
 IMAGE   := homelab-ansible
-TTY     := $(shell [ -t 0 ] && [ -t 1 ] && echo -it)
-DOCKER  := docker run --rm $(TTY) \
+# Detect TTY in the recipe shell rather than $(shell ...), where Make pipes
+# stdout and [ -t 1 ] is always false.
+DOCKER  := if [ -t 0 ] && [ -t 1 ]; then tty=-it; else tty=; fi; \
+             docker run --rm $$tty \
              -v $(CURDIR):/ansible \
              $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
