@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Managed by Ansible (playbooks/openrgb.yml).
+# Turns off all RGB LEDs detected by OpenRGB (RAM + motherboard).
+set -euo pipefail
+
+OPENRGB_ROOT="{{ openrgb_dir }}/current"
+{% raw %}
+export QT_QPA_PLATFORM=offscreen
+export LD_LIBRARY_PATH="${OPENRGB_ROOT}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+OPENRGB="${OPENRGB_ROOT}/usr/bin/OpenRGB"
+
+args=()
+while IFS= read -r line; do
+  if [[ "$line" =~ ^([0-9]+):[[:space:]]+(.+)$ ]]; then
+    idx="${BASH_REMATCH[1]}"
+    name="${BASH_REMATCH[2]}"
+    if [[ "$name" == *"Corsair Vengeance RGB Pro"* ]]; then
+      args+=(-d "$idx" -m Direct -c 000000)
+    else
+      args+=(-d "$idx" -m Off)
+    fi
+  fi
+done < <("$OPENRGB" --noautoconnect --list-devices 2>/dev/null)
+
+if [ "${#args[@]}" -gt 0 ]; then
+  "$OPENRGB" --noautoconnect "${args[@]}"
+fi
+{% endraw %}
