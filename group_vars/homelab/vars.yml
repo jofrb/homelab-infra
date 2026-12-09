@@ -48,6 +48,12 @@ stability_runtime_watchdog_sec: 60s
 stability_reboot_watchdog_sec: 2min
 stability_default_timeout_stop_sec: 30s
 
+# OpenRGB (playbooks/openrgb.yml) — turns off Corsair RAM + ASUS RGB LEDs on boot
+openrgb_version: "1.1"
+openrgb_commit: "8e16de2"
+openrgb_sha256: "d556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d"
+openrgb_dir: /opt/openrgb
+
 # Restic / Backblaze B2
 restic_b2_bucket: strutserver-restic-backup
 restic_backup_paths:

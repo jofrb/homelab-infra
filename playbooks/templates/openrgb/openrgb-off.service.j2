@@ -1,0 +1,12 @@
+# Managed by Ansible (playbooks/openrgb.yml).
+[Unit]
+Description=Turn off RGB LEDs via OpenRGB
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openrgb-off
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

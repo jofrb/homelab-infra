@@ -5,6 +5,8 @@
   import_playbook: playbooks/sshd.yml
 - name: Harden host stability
   import_playbook: playbooks/stability.yml
+- name: Disable RAM and motherboard RGB LEDs
+  import_playbook: playbooks/openrgb.yml
 - name: Set up ZFS
   import_playbook: playbooks/zfs.yml
 - name: Install Podman

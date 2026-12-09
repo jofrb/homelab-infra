@@ -1,0 +1,128 @@
+---
+# Turn off RAM and motherboard RGB LEDs automatically on boot via OpenRGB.
+#
+# ASUS BIOS Stealth/Aura Off only controls onboard LEDs; Corsair Vengeance RGB
+# Pro sticks drive their own LEDs over SMBus/I2C and light up on every boot
+# until software turns them off.
+#
+# Extracts the pinned official OpenRGB AppImage once under /opt/openrgb so boot
+# execution needs neither FUSE nor /tmp unpacking (~1.3s oneshot).
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/openrgb.yml
+
+- name: Disable RAM and motherboard RGB LEDs via OpenRGB
+  hosts: homelab
+  become: true
+
+  vars:
+    openrgb_appimage_name: "OpenRGB_{{ openrgb_version }}_x86_64_{{ openrgb_commit }}.AppImage"
+    openrgb_appimage_url: >-
+      https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_{{ openrgb_version }}/{{ openrgb_appimage_name }}
+    openrgb_extract_dir: "{{ openrgb_dir }}/app-{{ openrgb_version }}-{{ openrgb_commit }}"
+
+  tasks:
+    - name: Install minimal shared libraries required by OpenRGB headless CLI
+      ansible.builtin.apt:
+        name:
+          - libegl1
+          - libglx0
+          - libopengl0
+          - libharfbuzz0b
+        state: present
+        install_recommends: false
+        update_cache: true
+
+    - name: Persist I2C/SMBus kernel modules for RAM RGB control
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/openrgb.conf
+        content: |
+          # Managed by Ansible (playbooks/openrgb.yml).
+          i2c-dev
+          i2c-piix4
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Load I2C/SMBus kernel modules
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - i2c-dev
+        - i2c-piix4
+
+    - name: Create OpenRGB installation directory
+      ansible.builtin.file:
+        path: "{{ openrgb_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Download pinned OpenRGB AppImage
+      ansible.builtin.get_url:
+        url: "{{ openrgb_appimage_url }}"
+        dest: "{{ openrgb_dir }}/{{ openrgb_appimage_name }}"
+        checksum: "sha256:{{ openrgb_sha256 }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extract OpenRGB AppImage (no FUSE required at boot)
+      ansible.builtin.shell:
+        chdir: "{{ openrgb_dir }}"
+        cmd: >-
+          rm -rf squashfs-root &&
+          ./{{ openrgb_appimage_name }} --appimage-extract >/dev/null &&
+          mv squashfs-root {{ openrgb_extract_dir }}
+        creates: "{{ openrgb_extract_dir }}/usr/bin/OpenRGB"
+      when: not ansible_check_mode
+
+    - name: Point /opt/openrgb/current at the extracted release
+      ansible.builtin.file:
+        src: "{{ openrgb_extract_dir }}"
+        dest: "{{ openrgb_dir }}/current"
+        state: link
+        force: "{{ ansible_check_mode }}"
+
+    - name: Deploy openrgb-off helper script
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/openrgb/openrgb-off.sh.j2"
+        dest: /usr/local/bin/openrgb-off
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Run openrgb-off
+
+    - name: Deploy openrgb-off systemd service
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/openrgb/openrgb-off.service.j2"
+        dest: /etc/systemd/system/openrgb-off.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Run openrgb-off
+
+    - name: Apply pending systemd reload before enabling service
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and run openrgb-off service
+      ansible.builtin.systemd:
+        name: openrgb-off.service
+        enabled: true
+        state: started
+      ignore_errors: "{{ ansible_check_mode }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Run openrgb-off
+      ansible.builtin.systemd:
+        name: openrgb-off.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
