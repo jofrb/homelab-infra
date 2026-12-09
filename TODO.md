@@ -422,6 +422,10 @@ Phase 4 — sync and phone
 
 - [ ] Playbook: deploy Home Assistant container
 - [ ] Future: Frigate (IP cameras + local AI detection) + ESPHome (DIY sensors)
+- [ ] Fun project: OpenRGB SDK server (`--server`, port 6742) + Home Assistant
+      (`openrgb-ha`) — expose the Corsair RAM and motherboard RGB LEDs as lights
+      and drive them as a physical server-health indicator (dark when healthy,
+      red/amber on ZFS scrub, restic backup, or service failures)
 
 ### 13. Security hardening
 
