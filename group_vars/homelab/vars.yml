@@ -47,6 +47,12 @@ stability_watchdog_module: sp5100_tco
 stability_runtime_watchdog_sec: 60s
 stability_reboot_watchdog_sec: 2min
 stability_default_timeout_stop_sec: 30s
+# USB virtual NICs that NetworkManager must ignore so their DHCP server cannot
+# hijack the host's default IPv4 route or DNS (e.g. KVM RNDIS/NCM gadgets).
+stability_unmanaged_usb_nics:
+  - name: "Sipeed NanoKVM Pro"
+    vendor_id: "3346"
+    product_id: "1009"
 
 # OpenRGB (playbooks/openrgb.yml) — turns off Corsair RAM + ASUS RGB LEDs on boot
 openrgb_version: "1.1"
