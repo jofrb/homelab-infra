@@ -1,0 +1,7 @@
+# Managed by Ansible (playbooks/stability.yml).
+# Keep NetworkManager from managing USB virtual NICs (e.g. KVM RNDIS/NCM
+# gadgets) so their DHCP server cannot hijack the host's default route or DNS.
+{% for nic in stability_unmanaged_usb_nics %}
+# {{ nic.name }}
+ACTION=="add|change|bind|move", SUBSYSTEM=="net", ATTRS{idVendor}=="{{ nic.vendor_id }}", ATTRS{idProduct}=="{{ nic.product_id }}", ENV{NM_UNMANAGED}="1"
+{% endfor %}
