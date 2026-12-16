@@ -24,7 +24,7 @@
         policy: allow
         direction: outgoing
 
-    - name: Allow Immich from LAN
+    - name: Allow Immich from trusted networks
       community.general.ufw:
         rule: allow
         port: "2283"
@@ -40,7 +40,7 @@
         src: "{{ item }}"
       loop: "{{ adguard_allowed_networks }}"
 
-    - name: Allow AdGuard Home web UI from LAN
+    - name: Allow AdGuard Home web UI from trusted networks
       community.general.ufw:
         rule: allow
         port: "{{ adguard_web_port }}"

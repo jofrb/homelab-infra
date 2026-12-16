@@ -16,7 +16,9 @@ adguard_admin_user: admin
 # Networks allowed to use AdGuard's DNS: the LAN plus WireGuard peers. Kept apart
 # from allowed_networks, which also opens SSH and Immich.
 wireguard_network: "10.0.0.0/24"
-adguard_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
+adguard_allowed_networks:
+  - "{{ lan_network }}"
+  - "{{ wireguard_network }}"
 
 # Knowledge store (TODO item 8): owned by the human login so kb and the Claude Code
 # and Codex sessions on the server can all write to it.
@@ -29,7 +31,9 @@ traefik_domain: froeb.se
 traefik_acme_email: johan@froeb.se
 # LAN plus WireGuard: WireGuard clients resolve *.froeb.se through AdGuard to the
 # LAN IP, so they reach Traefik on 80/443 the same way LAN clients do.
-traefik_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
+traefik_allowed_networks:
+  - "{{ lan_network }}"
+  - "{{ wireguard_network }}"
 
 # SSH daemon hardening (playbooks/sshd.yml): users that must have a non-empty
 # authorized_keys file before PasswordAuthentication is disabled.

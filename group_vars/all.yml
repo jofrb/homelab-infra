@@ -10,6 +10,13 @@ ansible_deploy_user: ansible
 # Path to the SSH public key deployed for the ansible user.
 # Generate a dedicated key: ssh-keygen -t ed25519 -f ~/.ssh/ansible
 ansible_public_key: "~/.ssh/ansible.pub"
-# Networks allowed through the firewall.
+# Local LAN subnet.
+lan_network: "192.168.88.0/24"
+
+# Networks and peers allowed through the firewall for admin/LAN-only ports
+# (SSH, direct Immich, direct AdGuard UI). Own WireGuard peers are listed as
+# /32 so other WireGuard peers cannot reach these ports once WG->LAN NAT is off.
 allowed_networks:
-  - "192.168.88.0/24"
+  - "{{ lan_network }}"
+  - "10.0.0.2/32"  # WireGuard peer (laptop)
+  - "10.0.0.3/32"  # WireGuard peer (phone)
