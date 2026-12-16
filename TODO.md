@@ -446,7 +446,7 @@ Phase 4 — sync and phone
 - `wg0` (`10.0.0.1/24`) is in `interface-list=LAN`, which grants any WG peer full
   router (`input`) and LAN (`forward`) access (and makes the 4 `(WG)` DNS/DoT/DoQ
   drop rules duplicates of the 4 `(LAN)` rules).
-- [ ] `ufw` (`group_vars/all.yml`): add only own WireGuard peer `/32` IPs (Mac,
+- [x] `ufw` (`group_vars/all.yml`): add only own WireGuard peer `/32` IPs (Mac,
       iPhone — from `/interface wireguard peers print`) to `allowed_networks` before
       disabling WG→LAN NAT, so SSH/admin ports stay restricted to own devices rather
       than all of `10.0.0.0/24`
