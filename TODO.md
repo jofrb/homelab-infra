@@ -298,10 +298,54 @@ Tasks:
 
 ### 4. Cloudflare Tunnel — external access
 
-- Expose services externally without opening ports on the router
-- Family access via shared Immich albums
-- [ ] Playbook: deploy Cloudflare Tunnel (after Traefik)
-- [ ] DNS for Immich and other services
+- Expose services externally without opening ports on the router (zero UFW changes)
+- Family access via shared Immich albums (`foto.froeb.se`)
+- **Architecture:**
+  - **Remotely-managed tunnel** (`config_src = "cloudflare"`, single `cloudflared_tunnel_token`
+    in `group_vars/homelab/vault.yml`), so the server side is fixed once and the entire
+    Cloudflare side (ingress config, DNS records, future WAF/Access rules) can be 100%
+    GitOps-managed via **OpenTofu** (`cloudflare/cloudflare` provider).
+  - **Traefik loopback isolation:** dedicated `tunnel` entrypoint bound to `127.0.0.1:8443`
+    with `forwardedHeaders.trustedIPs: ["127.0.0.1/32"]` and `http.tls: {}`. Only public
+    routers explicitly attached to `tunnel` are reachable externally; LAN-only services
+    (`adguard.froeb.se`, `immich.froeb.se`) stay strictly on `websecure` (`:443`).
+  - **Split-horizon DNS:** AdGuard's wildcard `*.froeb.se` → `192.168.88.6` keeps LAN and
+    WireGuard traffic local to Traefik (full speed, avoids Cloudflare's 100 MB upload
+    limit), while external clients resolve public CNAMEs through the tunnel.
+  - **Container hardening:** `docker.io/cloudflare/cloudflared:<pinned>` Quadlet (tracked
+    by Renovate), `Network=host`, `ReadOnly=true`, `DropCapability=ALL`,
+    `NoNewPrivileges=true`, `--no-autoupdate --metrics 127.0.0.1:20241 run`, `TUNNEL_TOKEN`
+    in `/etc/cloudflared/cloudflared.env` (`0600`, `diff: false`, `no_log: true`), QUIC UDP
+    buffer sysctls (`net.core.rmem_max` / `wmem_max` = `7500000`), readiness check against
+    `http://127.0.0.1:20241/ready`, and `-/etc/cloudflared` in `github-runner.service.j2`
+    `InaccessiblePaths`.
+- Phase 1 — Tunnel infrastructure (separate PR, no public services exposed yet):
+  - [ ] Create remotely-managed tunnel in Cloudflare Zero Trust Dashboard (no public
+        hostnames yet) and add `cloudflared_tunnel_token` to `group_vars/homelab/vault.yml`
+        (separate commit before the playbook so GitOps can deploy cleanly)
+  - [ ] Traefik: add loopback `tunnel` entrypoint (`127.0.0.1:8443`,
+        `forwardedHeaders.trustedIPs: ["127.0.0.1/32"]`, `http.tls: {}`) and `wait_for`
+        check in `playbooks/traefik.yml`
+  - [ ] Playbook: deploy `cloudflared` Quadlet (`playbooks/cloudflared.yml`, imported in
+        `site.yml` after Traefik), QUIC sysctls, `/ready` check, `-/etc/cloudflared` in
+        `github-runner.service.j2`, and Renovate regex manager for `cloudflared_version`
+- Phase 2 — Cloudflare GitOps via OpenTofu:
+  - [ ] Set up OpenTofu with the `cloudflare/cloudflare` provider and encrypted remote
+        state (e.g. private Backblaze B2 S3 bucket with OpenTofu client-side state
+        encryption)
+  - [ ] Declaratively manage the tunnel (`cloudflare_zero_trust_tunnel_cloudflared`,
+        import existing), ingress config (`cloudflare_zero_trust_tunnel_cloudflared_config`
+        → `https://127.0.0.1:8443` with `origin_server_name` + `http_status:404` catch-all),
+        and DNS records (`cloudflare_dns_record` for public CNAMEs and wildcard `*.froeb.se`
+        from item 3)
+- Phase 3 — Expose Immich (`foto.froeb.se`):
+  - [ ] Traefik: add `foto.froeb.se` router attached to `[websecure, tunnel]` pointing to
+        Immich (`http://127.0.0.1:2283`)
+  - [ ] OpenTofu (or Cloudflare Dashboard): route `foto.froeb.se` → `https://127.0.0.1:8443`
+        (`origin_server_name: foto.froeb.se`) and proxied CNAME
+        `foto.froeb.se` → `<tunnel-id>.cfargotunnel.com`
+  - [ ] Immich Admin UI: set External Domain to `https://foto.froeb.se` so shared album
+        links use the public URL while own LAN/WireGuard traffic keeps using `immich.froeb.se`
 
 ### 5. Monitoring stack — Uptime Kuma + Grafana + Prometheus
 
