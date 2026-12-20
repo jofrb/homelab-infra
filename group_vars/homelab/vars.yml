@@ -8,7 +8,7 @@ immich_db_name: immich
 immich_db_user: immich
 
 # AdGuard Home (host networking, bound to the server's LAN IP)
-adguard_version: v0.107.79
+adguard_version: v1.0.2
 adguard_app_dir: /data/adguard
 adguard_listen_ip: "{{ ansible_host }}"
 adguard_web_port: 3000
@@ -16,7 +16,9 @@ adguard_admin_user: admin
 # Networks allowed to use AdGuard's DNS: the LAN plus WireGuard peers. Kept apart
 # from allowed_networks, which also opens SSH and Immich.
 wireguard_network: "10.0.0.0/24"
-adguard_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
+adguard_allowed_networks:
+  - "{{ lan_network }}"
+  - "{{ wireguard_network }}"
 
 # Knowledge store (TODO item 8): owned by the human login so kb and the Claude Code
 # and Codex sessions on the server can all write to it.
@@ -29,7 +31,9 @@ traefik_domain: froeb.se
 traefik_acme_email: johan@froeb.se
 # LAN plus WireGuard: WireGuard clients resolve *.froeb.se through AdGuard to the
 # LAN IP, so they reach Traefik on 80/443 the same way LAN clients do.
-traefik_allowed_networks: "{{ allowed_networks + [wireguard_network] }}"
+traefik_allowed_networks:
+  - "{{ lan_network }}"
+  - "{{ wireguard_network }}"
 
 # SSH daemon hardening (playbooks/sshd.yml): users that must have a non-empty
 # authorized_keys file before PasswordAuthentication is disabled.
@@ -47,6 +51,18 @@ stability_watchdog_module: sp5100_tco
 stability_runtime_watchdog_sec: 60s
 stability_reboot_watchdog_sec: 2min
 stability_default_timeout_stop_sec: 30s
+# USB virtual NICs that NetworkManager must ignore so their DHCP server cannot
+# hijack the host's default IPv4 route or DNS (e.g. KVM RNDIS/NCM gadgets).
+stability_unmanaged_usb_nics:
+  - name: "Sipeed NanoKVM Pro"
+    vendor_id: "3346"
+    product_id: "1009"
+
+# OpenRGB (playbooks/openrgb.yml) — turns off Corsair RAM + ASUS RGB LEDs on boot
+openrgb_version: "1.1"
+openrgb_commit: "8e16de2"
+openrgb_sha256: "d556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d"
+openrgb_dir: /opt/openrgb
 
 # Restic / Backblaze B2
 restic_b2_bucket: strutserver-restic-backup

@@ -466,6 +466,10 @@ Phase 4 — sync and phone
 
 - [ ] Playbook: deploy Home Assistant container
 - [ ] Future: Frigate (IP cameras + local AI detection) + ESPHome (DIY sensors)
+- [ ] Fun project: OpenRGB SDK server (`--server`, port 6742) + Home Assistant
+      (`openrgb-ha`) — expose the Corsair RAM and motherboard RGB LEDs as lights
+      and drive them as a physical server-health indicator (dark when healthy,
+      red/amber on ZFS scrub, restic backup, or service failures)
 
 ### 13. Security hardening
 
@@ -486,7 +490,19 @@ Phase 4 — sync and phone
 - `wg0` (`10.0.0.1/24`) is in `interface-list=LAN`, which grants any WG peer full
   router (`input`) and LAN (`forward`) access (and makes the 4 `(WG)` DNS/DoT/DoQ
   drop rules duplicates of the 4 `(LAN)` rules).
-- [ ] `ufw` (`group_vars/all.yml`): add only own WireGuard peer `/32` IPs (Mac,
+- Apple WireGuard clients (macOS + iOS): staying on the official `WireGuard.app`
+  (`1.0.16`, last updated Feb 2023) while it works reliably with `responder=yes`.
+  If a future macOS/iOS update breaks On-Demand or wake recovery — or if an
+  actively patched `wireguard-go`/Go runtime is wanted — switch to **Passepartout**
+  (open-source, self-hosted, no third-party control plane, free for WireGuard on
+  macOS + iOS using the same MikroTik `.conf` files).
+- [x] Router (MikroTik): set `responder=yes` on roaming WireGuard peers (Mac,
+      iPhone) and keep `persistent-keepalive` unset on the router (keep
+      `PersistentKeepalive = 25` on the clients only). Stops RouterOS from trying
+      to initiate handshakes to stale NAT ports while devices sleep, which caused
+      DNS/tunnel stalls on wakeup until WireGuard was restarted — preserve this
+      setting when adopting router config as code below
+- [x] `ufw` (`group_vars/all.yml`): add only own WireGuard peer `/32` IPs (Mac,
       iPhone — from `/interface wireguard peers print`) to `allowed_networks` before
       disabling WG→LAN NAT, so SSH/admin ports stay restricted to own devices rather
       than all of `10.0.0.0/24`

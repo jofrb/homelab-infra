@@ -11,6 +11,9 @@
 #   4. Masks redundant systemd-networkd-wait-online.service (netplan uses
 #      NetworkManager, whose wait-online service already satisfies
 #      network-online.target).
+#   5. Marks USB virtual NIC gadgets (e.g. KVM RNDIS/NCM) unmanaged in
+#      NetworkManager via udev so their DHCP lease cannot hijack the host's
+#      default route or DNS.
 #
 # Note: GRUB changes take effect after the next reboot. For Ryzen idle stability,
 # also set BIOS -> Advanced -> AMD CBS -> Power Supply Idle Control to
@@ -71,6 +74,17 @@
         enabled: false
         masked: true
 
+    - name: Deploy udev rule to keep NetworkManager off USB virtual NICs
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/stability/99-homelab-unmanaged-usb-nics.rules.j2"
+        dest: /etc/udev/rules.d/99-homelab-unmanaged-usb-nics.rules
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload udev rules
+        - Trigger net udev events
+
   handlers:
     - name: Update GRUB
       ansible.builtin.command: update-grub
@@ -79,3 +93,11 @@
     - name: Reexec systemd
       ansible.builtin.systemd:
         daemon_reexec: true
+
+    - name: Reload udev rules
+      ansible.builtin.command: udevadm control --reload-rules
+      changed_when: true
+
+    - name: Trigger net udev events
+      ansible.builtin.command: udevadm trigger --subsystem-match=net
+      changed_when: true
