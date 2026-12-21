@@ -682,6 +682,60 @@ Tasks:
         or evaluate `grant0013/K2-OpenKlipper` for full mainline Klipper (verify K2 Pro
         300×300 mm and CFS support first; avoid K1 scripts)
 
+### 23. Automated OS updates + reboot reminders
+
+- **Why:** Ubuntu 24.04's stock `unattended-upgrades` only enables `-security` (leaving
+  `-updates` bugfixes, kernel point releases, ZFS, Podman, and systemd updates pending),
+  keeps automatic reboots off, and does not prune old kernels. Playbooks intentionally use
+  `state: present` so `site.yml` and `ansible-gitops-drift.timer` stay deterministic; OS
+  patching should be configured declaratively via Ubuntu's native update tooling rather
+  than running `apt upgrade` inside `site.yml`
+- **Architecture:**
+  - **Unattended upgrades (`playbooks/updates.yml`):** deploy a drop-in at
+    `/etc/apt/apt.conf.d/51unattended-upgrades-homelab` (avoids dpkg conffile conflicts on
+    `50unattended-upgrades`) enabling both `${distro_id}:${distro_codename}-security` and
+    `${distro_id}:${distro_codename}-updates`, plus `Remove-Unused-Kernel-Packages`,
+    `Remove-New-Unused-Dependencies`, and `Remove-Unused-Dependencies`. (Ubuntu's phased
+    updates may still hold individual packages for a few days — expected safety behavior)
+  - **Daemon restarts (`needrestart`):** drop `/etc/needrestart/conf.d/99-homelab.conf`
+    with `$nrconf{restart} = 'a';` so daemons using upgraded shared libraries restart
+    automatically without interactive prompts
+  - **Reboot policy — scheduled reminders (no auto-reboot):** keep
+    `Unattended-Upgrade::Automatic-Reboot "false"`. Run a scheduled daily systemd timer
+    that checks `/var/run/reboot-required` and pushes a reminder to `ntfy.sh`
+    (`ntfy_topic`, including packages listed in `/var/run/reboot-required.pkgs`) so
+    kernel/`libc`/`systemd`/ZFS reboots happen manually at a convenient time
+  - **Failure alerting:** `OnFailure=` systemd drop-in on `apt-daily-upgrade.service`
+    that pushes an `ntfy.sh` alert if an unattended upgrade fails (broken dpkg state,
+    held packages, full `/boot`)
+  - **Outside `unattended-upgrades` (tracked separately):**
+    - Major Ubuntu LTS upgrades (`do-release-upgrade`, e.g. 24.04 → 26.04) stay manual
+    - Firmware (UEFI/BIOS, NVMe via `fwupdmgr`) stays manual; `amd64-microcode` is
+      covered by `apt`
+    - Snaps (if any are installed) auto-refresh via `snapd`
+    - Non-apt pinned host binaries (`github_runner_version`, `openrgb_version` in
+      `group_vars/homelab/vars.yml`) can be tracked via Renovate regex managers
+- Tasks:
+  - [ ] Playbook (`playbooks/updates.yml`, imported in `site.yml`): install/enable
+        `unattended-upgrades`, `apt-daily.timer`, and `apt-daily-upgrade.timer`, and
+        deploy `/etc/apt/apt.conf.d/51unattended-upgrades-homelab` (`-security` +
+        `-updates`, unused kernel/dependency cleanup, `Automatic-Reboot "false"`)
+  - [ ] `needrestart`: deploy `/etc/needrestart/conf.d/99-homelab.conf`
+        (`$nrconf{restart} = 'a';`) for automatic non-interactive daemon restarts after
+        shared-library upgrades
+  - [ ] Reboot reminder timer: deploy a scheduled daily systemd service/timer (e.g.
+        `os-reboot-reminder.timer`) that checks `/var/run/reboot-required` and sends an
+        `ntfy.sh` reminder listing pending packages from `/var/run/reboot-required.pkgs`
+  - [ ] Failure alerting: deploy an `OnFailure=` systemd drop-in for
+        `apt-daily-upgrade.service` that notifies via `ntfy.sh` when unattended upgrades
+        fail (add any new secret env directory to `github-runner.service.j2`
+        `InaccessiblePaths`)
+  - [ ] Optional: add a periodic notify-only `fwupdmgr get-updates` check for BIOS/NVMe
+        firmware (manual install only)
+  - [ ] Renovate (`renovate.json`): add custom regex managers for `github_runner_version`
+        and `openrgb_version` in `group_vars/homelab/vars.yml` (note checksum/commit
+        updates needed alongside version bumps)
+
 ## Backlog / polish
 
 - [x] Pin `ansible_python_interpreter: /usr/bin/python3.12` in `group_vars/all.yml` to silence discovery warning
