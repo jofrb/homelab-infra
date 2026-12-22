@@ -43,6 +43,11 @@ When picking up work, scan the **In progress** and **Next up** sections.
       merges to `main` dispatch to private `jofrb/homelab-deploy`, whose
       sandboxed self-hosted runner on `homeserver` deploys via the pinned Podman
       container with private logs, boot catch-up, daily drift checks, and `ntfy.sh` alerts
+- [x] Automated OS updates (`playbooks/updates.yml`): unattended-upgrades for
+      `-security` + `-updates` with kernel/dependency cleanup, non-interactive
+      `needrestart`, `apt-daily-upgrade.service` failure alerts, daily reboot
+      reminders, weekly notify-only `fwupdmgr` checks, and Renovate tracking for
+      pinned host binaries
 
 ## In progress
 
@@ -717,23 +722,23 @@ Tasks:
     - Non-apt pinned host binaries (`github_runner_version`, `openrgb_version` in
       `group_vars/homelab/vars.yml`) can be tracked via Renovate regex managers
 - Tasks:
-  - [ ] Playbook (`playbooks/updates.yml`, imported in `site.yml`): install/enable
+  - [x] Playbook (`playbooks/updates.yml`, imported in `site.yml`): install/enable
         `unattended-upgrades`, `apt-daily.timer`, and `apt-daily-upgrade.timer`, and
         deploy `/etc/apt/apt.conf.d/51unattended-upgrades-homelab` (`-security` +
         `-updates`, unused kernel/dependency cleanup, `Automatic-Reboot "false"`)
-  - [ ] `needrestart`: deploy `/etc/needrestart/conf.d/99-homelab.conf`
+  - [x] `needrestart`: deploy `/etc/needrestart/conf.d/99-homelab.conf`
         (`$nrconf{restart} = 'a';`) for automatic non-interactive daemon restarts after
         shared-library upgrades
-  - [ ] Reboot reminder timer: deploy a scheduled daily systemd service/timer (e.g.
+  - [x] Reboot reminder timer: deploy a scheduled daily systemd service/timer (e.g.
         `os-reboot-reminder.timer`) that checks `/var/run/reboot-required` and sends an
         `ntfy.sh` reminder listing pending packages from `/var/run/reboot-required.pkgs`
-  - [ ] Failure alerting: deploy an `OnFailure=` systemd drop-in for
+  - [x] Failure alerting: deploy an `OnFailure=` systemd drop-in for
         `apt-daily-upgrade.service` that notifies via `ntfy.sh` when unattended upgrades
         fail (add any new secret env directory to `github-runner.service.j2`
         `InaccessiblePaths`)
-  - [ ] Optional: add a periodic notify-only `fwupdmgr get-updates` check for BIOS/NVMe
+  - [x] Optional: add a periodic notify-only `fwupdmgr get-updates` check for BIOS/NVMe
         firmware (manual install only)
-  - [ ] Renovate (`renovate.json`): add custom regex managers for `github_runner_version`
+  - [x] Renovate (`renovate.json`): add custom regex managers for `github_runner_version`
         and `openrgb_version` in `group_vars/homelab/vars.yml` (note checksum/commit
         updates needed alongside version bumps)
 
