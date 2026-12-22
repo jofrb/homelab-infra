@@ -55,7 +55,7 @@
       "enabled": false
     },
     {
-      "description": "ansible 10 / ansible-core 2.17 supports controller Python <=3.12 — only allow digest/patch bumps of the base image, move Python minors by hand together with ansible",
+      "description": "ansible 15 / ansible-core 2.22 supports controller Python 3.13-3.15 — only allow digest/patch bumps of the base image, move Python minors by hand together with ansible",
       "matchDatasources": ["docker"],
       "matchDepNames": ["python"],
       "matchUpdateTypes": ["major", "minor"],
