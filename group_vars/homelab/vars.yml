@@ -29,6 +29,10 @@ knowledge_owner: u1frob
 traefik_version: v3.7.17
 traefik_domain: froeb.se
 traefik_acme_email: johan@froeb.se
+# Loopback-only entrypoint for Cloudflare Tunnel traffic (127.0.0.1:<port>).
+# Only routers explicitly attached to `tunnel` are reachable externally;
+# LAN-only services stay strictly on `websecure` (:443).
+traefik_tunnel_port: 8443
 # LAN plus WireGuard: WireGuard clients resolve *.froeb.se through AdGuard to the
 # LAN IP, so they reach Traefik on 80/443 the same way LAN clients do.
 traefik_allowed_networks:
