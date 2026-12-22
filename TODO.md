@@ -295,6 +295,7 @@ Tasks:
       that query the router first skip AdGuard filtering. Clients pick up the
       change on lease renewal (Wi-Fi off/on)
 - [x] AdGuard web UI behind Traefik at `adguard.froeb.se` (LAN and WireGuard)
+- [x] NanoKVM Pro behind Traefik at `kvm.froeb.se` (LAN and WireGuard; keep direct IP bookmarked as out-of-band fallback when `homeserver` is down)
 - [ ] Manage Cloudflare DNS through Ansible (`community.general.cloudflare_dns`,
       `hosts: localhost`, token `traefik_cf_dns_api_token`). Wildcard `*` → server
       IP, DNS only, from `ansible_host`. Today it's set by hand in the dashboard.

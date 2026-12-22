@@ -26,6 +26,13 @@ http:
       service: adguard
       tls:
         certResolver: letsencrypt
+    kvm:
+      rule: "Host(`kvm.{{ traefik_domain }}`)"
+      entryPoints:
+        - websecure
+      service: kvm
+      tls:
+        certResolver: letsencrypt
 
   services:
     immich:
@@ -36,3 +43,14 @@ http:
       loadBalancer:
         servers:
           - url: "http://127.0.0.1:3000"
+    kvm:
+      loadBalancer:
+        serversTransport: kvm-insecure
+        servers:
+          - url: "https://{{ traefik_kvm_ip }}"
+
+  serversTransports:
+    # NanoKVM Pro serves HTTPS with a self-signed cert (CN=localhost) and
+    # redirects HTTP to HTTPS. Scope verification skip to this service only.
+    kvm-insecure:
+      insecureSkipVerify: true

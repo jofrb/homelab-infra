@@ -8,7 +8,7 @@ immich_db_name: immich
 immich_db_user: immich
 
 # AdGuard Home (host networking, bound to the server's LAN IP)
-adguard_version: v1.0.2
+adguard_version: v1.0.3
 adguard_app_dir: /data/adguard
 adguard_listen_ip: "{{ ansible_host }}"
 adguard_web_port: 3000
@@ -34,6 +34,8 @@ traefik_acme_email: johan@froeb.se
 traefik_allowed_networks:
   - "{{ lan_network }}"
   - "{{ wireguard_network }}"
+# Static LAN IP of the Sipeed NanoKVM Pro (out-of-band KVM for homeserver).
+traefik_kvm_ip: "192.168.88.30"
 
 # SSH daemon hardening (playbooks/sshd.yml): users that must have a non-empty
 # authorized_keys file before PasswordAuthentication is disabled.
