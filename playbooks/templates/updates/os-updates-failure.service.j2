@@ -1,0 +1,11 @@
+[Unit]
+Description=Notify ntfy.sh when apt-daily-upgrade.service fails
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/os-updates/updates.env
+ExecStart=/usr/local/bin/os-updates-notify-failure
+SyslogIdentifier=os-updates-failure
+TimeoutStartSec=1min

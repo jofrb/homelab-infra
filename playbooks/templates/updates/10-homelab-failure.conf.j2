@@ -1,0 +1,10 @@
+# Managed by Ansible (playbooks/updates.yml).
+[Unit]
+OnFailure=os-updates-failure.service
+
+[Service]
+# /usr/lib/apt/apt.systemd.daily catches non-zero exit codes from
+# unattended-upgrade and still exits 0. Verify dpkg health, the latest
+# unattended-upgrades run log, and the periodic stamp so genuine failures mark
+# this unit failed and trigger OnFailure=os-updates-failure.service.
+ExecStartPost=/usr/local/bin/os-updates-verify

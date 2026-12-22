@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily check for pending OS reboot requirement
+
+[Timer]
+# Runs daily after morning apt-daily-upgrade completes.
+OnCalendar={{ updates_reboot_reminder_schedule }}
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

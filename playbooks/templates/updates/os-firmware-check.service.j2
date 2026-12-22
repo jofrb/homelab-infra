@@ -1,0 +1,11 @@
+[Unit]
+Description=Check fwupdmgr for available firmware updates and notify via ntfy.sh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/os-updates/updates.env
+ExecStart=/usr/local/bin/os-firmware-check
+SyslogIdentifier=os-firmware-check
+TimeoutStartSec=2min
