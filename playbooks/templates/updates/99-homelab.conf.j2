@@ -1,0 +1,9 @@
+# Managed by Ansible (playbooks/updates.yml).
+# Automatically restart daemons using upgraded shared libraries without
+# interactive prompts.
+$nrconf{restart} = 'a';
+
+# Never restart the GitOps runner or reconciler services mid-run (a site.yml
+# apply executes under github-runner.service / ansible-gitops-deploy.service).
+$nrconf{override_rc}{qr(^github-runner\.service$)} = 0;
+$nrconf{override_rc}{qr(^ansible-gitops.*\.service$)} = 0;

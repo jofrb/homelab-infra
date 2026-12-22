@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly notify-only check for available firmware updates
+
+[Timer]
+OnCalendar={{ updates_firmware_check_schedule }}
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

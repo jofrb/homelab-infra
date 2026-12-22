@@ -1,0 +1,167 @@
+---
+# Automated OS security + bugfix updates, non-interactive daemon restarts,
+# unattended-upgrade failure alerts, daily reboot reminders, and weekly
+# notify-only firmware checks.
+#
+# Ubuntu 24.04's stock unattended-upgrades only enables -security and does not
+# prune old kernels or alert on failures. This playbook configures Ubuntu's
+# native update tooling declaratively via drop-ins (zero dpkg conffile
+# conflicts) so site.yml and ansible-gitops-drift.timer stay deterministic.
+#
+# Reboots and firmware updates stay manual:
+#   - os-reboot-reminder.timer checks /var/run/reboot-required daily and sends
+#     an ntfy.sh reminder listing pending packages.
+#   - os-firmware-check.timer checks fwupdmgr weekly and sends an ntfy.sh
+#     notice when BIOS/UEFI/NVMe firmware updates are available.
+#   - apt-daily-upgrade.service has an ExecStartPost verification hook +
+#     OnFailure=os-updates-failure.service drop-in so broken dpkg state or
+#     unattended-upgrade errors alert via ntfy.sh (apt.systemd.daily otherwise
+#     swallows non-zero exit codes from unattended-upgrade).
+#
+# Prerequisites:
+#   group_vars/homelab/vault.yml must contain:
+#     ntfy_topic: <ntfy.sh topic>
+#
+# Inspect on the server:
+#   sudo /usr/local/bin/os-reboot-reminder --status
+#   sudo /usr/local/bin/os-firmware-check --status
+#   sudo /usr/local/bin/os-updates-verify --status
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/updates.yml
+
+- name: Configure automated OS updates, reboot reminders, and firmware checks
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require ntfy_topic in the vault
+      ansible.builtin.assert:
+        that: ntfy_topic is defined
+        fail_msg: "ntfy_topic is missing from group_vars/homelab/vault.yml"
+        quiet: true
+
+    - name: Install packages required for automated OS updates and notifications
+      ansible.builtin.apt:
+        name:
+          - unattended-upgrades
+          - needrestart
+          - fwupd
+          - curl
+          - python3
+        state: present
+        update_cache: true
+
+    - name: Deploy unattended-upgrades homelab drop-in
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/updates/51unattended-upgrades-homelab.j2"
+        dest: /etc/apt/apt.conf.d/51unattended-upgrades-homelab
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Deploy needrestart automatic daemon-restart drop-in
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/updates/99-homelab.conf.j2"
+        dest: /etc/needrestart/conf.d/99-homelab.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Create OS updates secret config directory
+      ansible.builtin.file:
+        path: /etc/os-updates
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Deploy OS updates ntfy environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/updates/updates.env.j2"
+        dest: /etc/os-updates/updates.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true
+
+    - name: Deploy OS update helper scripts
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/templates/updates/{{ item.src }}"
+        dest: "/usr/local/bin/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0750"
+      loop:
+        - src: os-updates-verify.sh
+          dest: os-updates-verify
+        - src: os-updates-notify-failure.sh
+          dest: os-updates-notify-failure
+        - src: os-reboot-reminder.sh
+          dest: os-reboot-reminder
+        - src: os-firmware-check.py
+          dest: os-firmware-check
+
+    - name: Create systemd drop-in directory for apt-daily-upgrade.service
+      ansible.builtin.file:
+        path: /etc/systemd/system/apt-daily-upgrade.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy failure-alerting drop-in for apt-daily-upgrade.service
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/updates/10-homelab-failure.conf.j2"
+        dest: /etc/systemd/system/apt-daily-upgrade.service.d/10-homelab-failure.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Deploy OS updates systemd services and timers
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/updates/{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - os-updates-failure.service
+        - os-reboot-reminder.service
+        - os-reboot-reminder.timer
+        - os-firmware-check.service
+        - os-firmware-check.timer
+      notify: Reload systemd
+
+    - name: Apply pending systemd daemon reload
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start stock OS update and firmware metadata timers
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - unattended-upgrades.service
+        - apt-daily.timer
+        - apt-daily-upgrade.timer
+        - fwupd-refresh.timer
+
+    - name: Enable and start homelab OS update reminder timers
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - os-reboot-reminder.timer
+        - os-firmware-check.timer
+      # In --check the unit files aren't written yet on first deploy, so the
+      # timers don't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

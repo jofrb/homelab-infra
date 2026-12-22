@@ -1,0 +1,11 @@
+[Unit]
+Description=Check /var/run/reboot-required and notify via ntfy.sh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/os-updates/updates.env
+ExecStart=/usr/local/bin/os-reboot-reminder
+SyslogIdentifier=os-reboot-reminder
+TimeoutStartSec=1min
