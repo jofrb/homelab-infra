@@ -26,6 +26,26 @@
       "matchStrings": ["adguard_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
       "depNameTemplate": "adguard/adguardhome",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "GitHub Actions self-hosted runner version pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["github_runner_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "actions/runner",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "OpenRGB release version pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["openrgb_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "OpenRGB/OpenRGB",
+      "datasourceTemplate": "forgejo-releases",
+      "registryUrlTemplate": "https://codeberg.org",
+      "extractVersionTemplate": "^release_(?<version>[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)$",
+      "versioningTemplate": "loose"
     }
   ],
   "packageRules": [
@@ -52,6 +72,11 @@
       "description": "ansible major bumps change the bundled collection set — manual review via the dependency dashboard",
       "matchDepNames": ["ansible"],
       "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Host binary bumps also require updating pinned sha256/commit in group_vars/homelab/vars.yml — track via the dependency dashboard",
+      "matchDepNames": ["actions/runner", "OpenRGB/OpenRGB"],
       "dependencyDashboardApproval": true
     }
   ]
