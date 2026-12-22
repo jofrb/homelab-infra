@@ -116,6 +116,13 @@
         timeout: 120
       when: not ansible_check_mode
 
+    - name: Wait for Traefik to listen on the tunnel entrypoint
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ traefik_tunnel_port }}"
+        timeout: 120
+      when: not ansible_check_mode
+
   handlers:
     - name: Reload systemd
       ansible.builtin.systemd:
