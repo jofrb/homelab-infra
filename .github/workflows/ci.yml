@@ -24,7 +24,11 @@ jobs:
           ansible-galaxy collection install -r requirements.yml
 
       - name: Write vault password
-        run: echo "${{ secrets.VAULT_PASSWORD }}" > .vault_password
+        env:
+          VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s\n' "$VAULT_PASSWORD" > .vault_password
 
       - name: Run ansible-lint
         run: ansible-lint
