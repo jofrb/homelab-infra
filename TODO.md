@@ -14,8 +14,8 @@ When picking up work, scan the **In progress** and **Next up** sections.
   `main`-only `deploy-trigger` environment) to the **private** companion repo
   `jofrb/homelab-deploy`, whose sandboxed self-hosted runner on `homeserver`
   invokes a zero-argument root wrapper (`ansible-gitops-trigger`) to pull
-  `origin/main`, build the repo's pinned `Dockerfile` (`python:3.12-slim`
-  digest, `ansible==14.6.0`, Galaxy collections pinned in `requirements.yml`)
+  `origin/main`, build the repo's pinned `Dockerfile` (`python:3.14-slim`
+  digest, `ansible==15.1.0`, Galaxy collections pinned in `requirements.yml`)
   via Podman, and apply `site.yml` with private deploy logs, `ntfy.sh` alerts,
   boot catch-up (`ansible-gitops.timer`), and a daily drift check
   (`ansible-gitops-drift.timer`). Server-side apt packages (`podman`,
