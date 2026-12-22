@@ -29,6 +29,15 @@
     },
     {
       "customType": "regex",
+      "description": "cloudflared container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["cloudflared_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "cloudflare/cloudflared",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^(?<major>\\d{4})\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "customType": "regex",
       "description": "GitHub Actions self-hosted runner version pinned in group_vars/homelab/vars.yml",
       "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
       "matchStrings": ["github_runner_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],

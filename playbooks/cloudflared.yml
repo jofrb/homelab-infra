@@ -1,0 +1,115 @@
+---
+# Deploy Cloudflare Tunnel (cloudflared) via a hardened Podman Quadlet.
+#
+# Remotely-managed tunnel (`config_src = "cloudflare"`): ingress rules and public
+# DNS records live in Cloudflare / OpenTofu, while this host only runs a pinned,
+# read-only cloudflared container authenticated by TUNNEL_TOKEN. Traffic matched
+# by Cloudflare ingress rules is forwarded over loopback to Traefik's dedicated
+# `tunnel` entrypoint (127.0.0.1:{{ traefik_tunnel_port }}), keeping LAN-only
+# services on `websecure` (:443) unreachable from the tunnel.
+#
+# Zero UFW changes are required: cloudflared only initiates outbound connections,
+# and its metrics server is bound strictly to loopback.
+#
+# Prerequisites:
+#   1. playbooks/podman.yml and playbooks/traefik.yml applied first.
+#   2. vault.yml must contain:
+#        cloudflared_tunnel_token: <Cloudflare Zero Trust tunnel token>
+#
+# Verify (on homeserver):
+#   curl -sf http://127.0.0.1:20241/ready
+#   systemctl status cloudflared.service
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/cloudflared.yml
+
+- name: Deploy Cloudflare Tunnel
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require the Cloudflare Tunnel token in the vault
+      ansible.builtin.assert:
+        that:
+          - cloudflared_tunnel_token is defined
+          - cloudflared_tunnel_token | length > 0
+        fail_msg: "cloudflared_tunnel_token is missing from group_vars/homelab/vault.yml"
+        quiet: true
+
+    # quic-go recommends 7.5 MB UDP buffers for reliable QUIC tunnel transport.
+    - name: Raise UDP socket buffer limits for cloudflared QUIC connections
+      ansible.posix.sysctl:
+        name: "{{ item }}"
+        value: "{{ cloudflared_udp_buffer_bytes | string }}"
+        sysctl_file: /etc/sysctl.d/99-cloudflared-quic.conf
+        state: present
+        reload: true
+      loop:
+        - net.core.rmem_max
+        - net.core.wmem_max
+      notify: Restart cloudflared
+
+    - name: Create /etc/cloudflared directory
+      ansible.builtin.file:
+        path: /etc/cloudflared
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Deploy cloudflared environment file with the tunnel token
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/cloudflared/cloudflared.env.j2"
+        dest: /etc/cloudflared/cloudflared.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true  # contains the Cloudflare Tunnel token
+      notify: Restart cloudflared
+
+    - name: Deploy cloudflared container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/cloudflared/cloudflared.container.j2"
+        dest: /etc/containers/systemd/cloudflared.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart cloudflared
+
+    # Quadlet units only exist after the generator runs, so reload before starting.
+    - name: Apply pending systemd reload/restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start cloudflared
+      ansible.builtin.systemd:
+        name: cloudflared.service
+        enabled: true
+        state: started
+      # In --check the Quadlet isn't generated yet on first deploy, so the
+      # unit doesn't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Wait for cloudflared to establish tunnel connections
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ cloudflared_metrics_port }}/ready"
+        status_code: 200
+      register: cloudflared_ready
+      until: cloudflared_ready.status | default(-1) == 200
+      retries: 30
+      delay: 2
+      changed_when: false
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart cloudflared
+      ansible.builtin.systemd:
+        name: cloudflared.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
