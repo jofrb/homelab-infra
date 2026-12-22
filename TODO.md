@@ -326,13 +326,13 @@ Tasks:
     `http://127.0.0.1:20241/ready`, and `-/etc/cloudflared` in `github-runner.service.j2`
     `InaccessiblePaths`.
 - Phase 1 — Tunnel infrastructure (separate PR, no public services exposed yet):
-  - [ ] Create remotely-managed tunnel in Cloudflare Zero Trust Dashboard (no public
+  - [x] Create remotely-managed tunnel in Cloudflare Zero Trust Dashboard (no public
         hostnames yet) and add `cloudflared_tunnel_token` to `group_vars/homelab/vault.yml`
         (separate commit before the playbook so GitOps can deploy cleanly)
-  - [ ] Traefik: add loopback `tunnel` entrypoint (`127.0.0.1:8443`,
+  - [x] Traefik: add loopback `tunnel` entrypoint (`127.0.0.1:8443`,
         `forwardedHeaders.trustedIPs: ["127.0.0.1/32"]`, `http.tls: {}`) and `wait_for`
         check in `playbooks/traefik.yml`
-  - [ ] Playbook: deploy `cloudflared` Quadlet (`playbooks/cloudflared.yml`, imported in
+  - [x] Playbook: deploy `cloudflared` Quadlet (`playbooks/cloudflared.yml`, imported in
         `site.yml` after Traefik), QUIC sysctls, `/ready` check, `-/etc/cloudflared` in
         `github-runner.service.j2`, and Renovate regex manager for `cloudflared_version`
 - Phase 2 — Cloudflare GitOps via OpenTofu:
