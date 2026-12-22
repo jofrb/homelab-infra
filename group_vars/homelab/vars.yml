@@ -41,6 +41,13 @@ traefik_allowed_networks:
 # Static LAN IP of the Sipeed NanoKVM Pro (out-of-band KVM for homeserver).
 traefik_kvm_ip: "192.168.88.30"
 
+# Cloudflare Tunnel (remotely-managed cloudflared Quadlet, playbooks/cloudflared.yml)
+# Tunnel ingress rules and public DNS are managed remotely (OpenTofu / Cloudflare);
+# cloudflared forwards matched hosts over loopback to Traefik's `tunnel` entrypoint.
+cloudflared_version: "2026.12.2"
+cloudflared_metrics_port: 20241
+cloudflared_udp_buffer_bytes: 7500000
+
 # SSH daemon hardening (playbooks/sshd.yml): users that must have a non-empty
 # authorized_keys file before PasswordAuthentication is disabled.
 sshd_require_key_users:
@@ -125,3 +132,4 @@ reminders_overdue_interval_days: 2
 #   ntfy_topic:                 <ntfy.sh topic for ZED, GitOps, OS updates, and reminder push notifications>
 #   adguard_admin_password:     <strong password for the AdGuard Home web UI>
 #   traefik_cf_dns_api_token:   <Cloudflare account API token: Zone Read + DNS Edit on froeb.se>
+#   cloudflared_tunnel_token:   <Cloudflare Zero Trust remotely-managed tunnel token>

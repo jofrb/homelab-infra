@@ -1,0 +1,24 @@
+[Unit]
+Description=Cloudflare Tunnel (cloudflared)
+After=network-online.target traefik.service
+Wants=network-online.target
+
+[Container]
+Image=docker.io/cloudflare/cloudflared:{{ cloudflared_version }}
+ContainerName=cloudflared
+# Host networking: reaches Traefik's loopback tunnel entrypoint on 127.0.0.1:{{ traefik_tunnel_port }}
+# and exposes metrics strictly on 127.0.0.1:{{ cloudflared_metrics_port }} without publishing host ports.
+Network=host
+EnvironmentFile=/etc/cloudflared/cloudflared.env
+Exec=tunnel --no-autoupdate --metrics 127.0.0.1:{{ cloudflared_metrics_port }} run
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
