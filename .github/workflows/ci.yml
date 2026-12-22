@@ -16,11 +16,11 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install dependencies
         run: |
-          pip install ansible==14.7.0 ansible-lint==26.11.1
+          pip install ansible==15.1.0 ansible-lint==26.11.1
           ansible-galaxy collection install -r requirements.yml
 
       - name: Write vault password

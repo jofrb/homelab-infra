@@ -1,13 +1,13 @@
-# Pinned by digest (not just the floating "3.12-slim" tag) for reproducible
+# Pinned by digest (not just the floating "3.14-slim" tag) for reproducible
 # builds — Renovate (see renovate.json) keeps this current.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-client sshpass vim-tiny less \
     && ln -s /usr/bin/vim.tiny /usr/local/bin/vi \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir --default-timeout=60 ansible==14.7.0 ansible-lint==26.11.1
+RUN pip install --no-cache-dir --default-timeout=60 ansible==15.1.0 ansible-lint==26.11.1
 
 WORKDIR /ansible
 
