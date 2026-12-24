@@ -376,9 +376,25 @@ Tasks:
 ### 7. Umami — website analytics
 
 - Cookieless, GDPR-compliant, no banner needed
-- Tracks pageviews, referrers, devices for GitHub Pages site
-- Single container + Postgres
-- [ ] Playbook: deploy Umami
+- Tracks pageviews, referrers, devices for `frobpartner.se` (and GitHub Pages site)
+- Podman Quadlets (`ghcr.io/umami-software/umami` + `postgres:17-alpine`, ZFS dataset
+  `data/umami/postgres` with `recordsize=8192`), bound to `127.0.0.1:3001` behind Traefik
+- Anti-adblock endpoints: `TRACKER_SCRIPT_NAME=s.js`, `COLLECT_API_ENDPOINT=/api/event`,
+  `SKIP_LOCATION_HEADERS=1` (full country/region/city via bundled GeoLite2 DB)
+- Admin UI is LAN/WireGuard-only at `https://umami.froeb.se`; public traffic on
+  `https://analytics.frobpartner.se` (once Cloudflare Tunnel from item 4 is deployed)
+  only exposes `/s.js`, `/api/event`, `/share/*`, `/api/share/*`, `/api/websites/*`,
+  `/_next/*`, and `/favicon.ico`
+- [x] Playbook: deploy Umami (`playbooks/umami.yml`), ZFS datasets, Traefik admin router,
+      Renovate pin tracking, and first-run admin password rotation + website creation
+- [ ] Add `umami_db_password`, `umami_app_secret`, and `umami_admin_password` to
+      `group_vars/homelab/vault.yml` (separate commit before the playbook commit)
+- [ ] After Cloudflare Tunnel (item 4) is deployed: add `umami-public` Traefik router on
+      the `tunnel` entrypoint and Cloudflare Tunnel ingress + proxied CNAME for
+      `analytics.frobpartner.se`
+- [ ] Enable Share URL for `frobpartner.se` in Umami UI (`https://umami.froeb.se`) and
+      add the `<script defer src="https://analytics.frobpartner.se/s.js" data-website-id="<UUID>">`
+      tag to `frobpartner.se`
 - [ ] Add script tag to GitHub Pages site
 
 ### 8. Knowledge repository — one store for every LLM interaction
