@@ -10,4 +10,7 @@ zfs_datasets:
   - name: data/immich/postgres
     recordsize: "8192"
   - name: data/adguard
+  - name: data/umami
+  - name: data/umami/postgres
+    recordsize: "8192"
   - name: data/knowledge

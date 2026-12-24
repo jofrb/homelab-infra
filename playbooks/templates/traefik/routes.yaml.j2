@@ -33,6 +33,28 @@ http:
       service: kvm
       tls:
         certResolver: letsencrypt
+    # Umami admin UI — LAN and WireGuard only.
+    # Public tracking + read-only share links on {{ umami_public_domain }} will
+    # attach to the loopback `tunnel` entrypoint once Cloudflare Tunnel ingress
+    # and DNS for {{ umami_public_domain }} are configured, restricting paths to:
+    #   Host(`{{ umami_public_domain }}`) && (
+    #     Path(`/{{ umami_tracker_script_name }}`) ||
+    #     Path(`{{ umami_collect_api_endpoint }}`) ||
+    #     PathPrefix(`/share`) ||
+    #     PathPrefix(`/api/share`) ||
+    #     PathPrefix(`/api/websites/`) ||
+    #     PathPrefix(`/_next`) ||
+    #     Path(`/favicon.ico`)
+    #   )
+    # so /, /login, /api/auth, /api/admin, /api/users, and /settings stay
+    # unreachable from the public internet.
+    umami:
+      rule: "Host(`umami.{{ traefik_domain }}`)"
+      entryPoints:
+        - websecure
+      service: umami
+      tls:
+        certResolver: letsencrypt
 
   services:
     immich:
@@ -48,6 +70,10 @@ http:
         serversTransport: kvm-insecure
         servers:
           - url: "https://{{ traefik_kvm_ip }}"
+    umami:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:{{ umami_port }}"
 
   serversTransports:
     # NanoKVM Pro serves HTTPS with a self-signed cert (CN=localhost) and

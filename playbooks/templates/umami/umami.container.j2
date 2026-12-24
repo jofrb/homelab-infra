@@ -1,0 +1,28 @@
+[Unit]
+Description=Umami Analytics
+After=network-online.target umami-postgres.service
+Requires=umami-postgres.service
+
+[Container]
+Image=ghcr.io/umami-software/umami:{{ umami_version }}
+ContainerName=umami
+HostName=umami
+EnvironmentFile=/etc/umami/umami.env
+Volume=/etc/localtime:/etc/localtime:ro
+Network=umami.network
+# Loopback only: Traefik proxies admin traffic from websecure (LAN/WireGuard)
+# and, once Cloudflare Tunnel is deployed, public tracker/share paths from the
+# tunnel entrypoint. No UFW rule is needed.
+PublishPort=127.0.0.1:{{ umami_port }}:3000
+HealthCmd=curl -fsS http://127.0.0.1:3000/api/heartbeat || exit 1
+HealthInterval=30s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

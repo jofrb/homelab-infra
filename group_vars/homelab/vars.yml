@@ -20,6 +20,24 @@ adguard_allowed_networks:
   - "{{ lan_network }}"
   - "{{ wireguard_network }}"
 
+# Umami (self-hosted web analytics, Podman Quadlets)
+umami_version: "3.5.1"
+umami_postgres_version: "17.12-alpine"
+umami_app_dir: /data/umami
+umami_db_name: umami
+umami_db_user: umami
+umami_port: 3001  # 3000 is taken by AdGuard Home
+umami_admin_user: admin
+umami_tracker_script_name: s.js
+umami_collect_api_endpoint: /api/event
+# First-party public hostname for the tracker script and read-only share links
+# (exposed via Cloudflare Tunnel once deployed; admin UI stays on LAN/WireGuard).
+umami_public_domain: analytics.frobpartner.se
+# Websites ensured idempotently on deploy via Umami's API.
+umami_websites:
+  - name: frobpartner.se
+    domain: frobpartner.se
+
 # Knowledge store (TODO item 8): owned by the human login so kb and the Claude Code
 # and Codex sessions on the server can all write to it.
 knowledge_dir: /data/knowledge
@@ -133,3 +151,6 @@ reminders_overdue_interval_days: 2
 #   adguard_admin_password:     <strong password for the AdGuard Home web UI>
 #   traefik_cf_dns_api_token:   <Cloudflare account API token: Zone Read + DNS Edit on froeb.se>
 #   cloudflared_tunnel_token:   <Cloudflare Zero Trust remotely-managed tunnel token>
+#   umami_db_password:          <strong password for Umami PostgreSQL, e.g. openssl rand -hex 24>
+#   umami_app_secret:           <random 32+ char string, e.g. openssl rand -hex 32>
+#   umami_admin_password:       <strong password replacing Umami's default admin/umami login>

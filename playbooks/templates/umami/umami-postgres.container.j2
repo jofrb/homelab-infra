@@ -1,0 +1,23 @@
+[Unit]
+Description=Umami PostgreSQL
+After=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:{{ umami_postgres_version }}
+ContainerName=umami-postgres
+HostName=umami-postgres
+EnvironmentFile=/etc/umami/umami.env
+Volume={{ umami_app_dir }}/postgres:/var/lib/postgresql/data
+Volume=/etc/localtime:/etc/localtime:ro
+Network=umami.network
+HealthCmd=pg_isready --dbname={{ umami_db_name }} --username={{ umami_db_user }} || exit 1
+HealthInterval=10s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
