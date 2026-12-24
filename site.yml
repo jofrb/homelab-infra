@@ -17,6 +17,8 @@
   import_playbook: playbooks/immich.yml
 - name: Deploy AdGuard Home
   import_playbook: playbooks/adguard.yml
+- name: Deploy Umami Analytics
+  import_playbook: playbooks/umami.yml
 - name: Deploy Traefik
   import_playbook: playbooks/traefik.yml
 - name: Deploy Cloudflare Tunnel

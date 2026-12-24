@@ -1,0 +1,261 @@
+---
+# Deploy Umami Analytics + PostgreSQL via Podman Quadlets.
+#
+# Umami binds 127.0.0.1:{{ umami_port }} (loopback only) so it never collides
+# with AdGuard Home (:3000) and requires no UFW port openings. Traefik exposes
+# the admin UI over HTTPS at umami.{{ traefik_domain }} on LAN/WireGuard;
+# public first-party tracking and read-only share links on
+# {{ umami_public_domain }} are exposed separately via Cloudflare Tunnel.
+#
+# On first deploy, this playbook automatically rotates Umami's default
+# admin/umami password to umami_admin_password from the vault and ensures every
+# entry in umami_websites exists, printing each website's UUID and tracker URL.
+#
+# Prerequisites:
+#   1. playbooks/zfs.yml and playbooks/podman.yml applied first.
+#   2. vault.yml must contain:
+#        umami_db_password:    <strong password, e.g. openssl rand -hex 24>
+#        umami_app_secret:     <random secret, e.g. openssl rand -hex 32>
+#        umami_admin_password: <strong password for the Umami admin user>
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/umami.yml
+
+- name: Deploy Umami Analytics
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require Umami secrets in the vault
+      ansible.builtin.assert:
+        that:
+          - umami_db_password is defined
+          - umami_app_secret is defined
+          - umami_admin_password is defined
+        fail_msg: >-
+          Missing Umami vault keys (umami_db_password, umami_app_secret,
+          umami_admin_password) in group_vars/homelab/vault.yml
+        quiet: true
+
+    - name: Create Umami persistent data directory
+      ansible.builtin.file:
+        path: "{{ umami_app_dir }}/postgres"
+        state: directory
+        mode: "0700"
+
+    - name: Create /etc/umami
+      ansible.builtin.file:
+        path: /etc/umami
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Deploy Umami environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/umami/umami.env.j2"
+        dest: /etc/umami/umami.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true  # contains DB password and APP_SECRET
+      notify:
+        - Restart Umami Postgres
+        - Restart Umami
+
+    - name: Deploy Umami Podman network Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/umami/umami.network.j2"
+        dest: /etc/containers/systemd/umami.network
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Deploy Umami PostgreSQL container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/umami/umami-postgres.container.j2"
+        dest: /etc/containers/systemd/umami-postgres.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Umami Postgres
+
+    - name: Deploy Umami application container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/umami/umami.container.j2"
+        dest: /etc/containers/systemd/umami.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Umami
+
+    # Quadlet units only exist after the generator runs, so reload before starting.
+    - name: Apply pending systemd reload/restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start Umami services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - umami-postgres.service
+        - umami.service
+      # In --check the Quadlets aren't generated yet on first deploy, so the
+      # units don't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: First-run bootstrap and website reconciliation
+      when: not ansible_check_mode
+      block:
+        - name: Wait for Umami heartbeat
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/heartbeat"
+            status_code: 200
+          register: umami_heartbeat
+          until: umami_heartbeat.status == 200
+          retries: 60
+          delay: 2
+          changed_when: false
+
+        - name: Log in to Umami with configured admin password
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/auth/login"
+            method: POST
+            body_format: json
+            body:
+              username: "{{ umami_admin_user }}"
+              password: "{{ umami_admin_password }}"
+            status_code: [200, 401]
+          register: umami_login_configured
+          changed_when: false
+          no_log: true  # contains admin password and JWT token
+
+        - name: Log in to Umami with default initial password
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/auth/login"
+            method: POST
+            body_format: json
+            body:
+              username: "{{ umami_admin_user }}"
+              password: "umami"
+            status_code: [200, 401]
+          register: umami_login_default
+          when: umami_login_configured.status == 401
+          changed_when: false
+          no_log: true  # contains JWT token
+
+        - name: Fail if neither configured nor default Umami admin password works
+          ansible.builtin.fail:
+            msg: >-
+              Umami admin login failed for '{{ umami_admin_user }}' with both the
+              vault password (HTTP {{ umami_login_configured.status }}) and the
+              default initial password (HTTP {{ umami_login_default.status | default('n/a') }}).
+          when:
+            - umami_login_configured.status != 200
+            - umami_login_default.status | default(-1) != 200
+
+        - name: Change default Umami admin password to vault password
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/me/password"
+            method: POST
+            headers:
+              Authorization: "Bearer {{ umami_login_default.json.token }}"
+            body_format: json
+            body:
+              currentPassword: "umami"
+              newPassword: "{{ umami_admin_password }}"
+            status_code: [200, 204]
+          when: umami_login_configured.status == 401
+          changed_when: true
+          no_log: true  # contains admin password and JWT token
+
+        - name: Re-authenticate to Umami with updated admin password
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/auth/login"
+            method: POST
+            body_format: json
+            body:
+              username: "{{ umami_admin_user }}"
+              password: "{{ umami_admin_password }}"
+            status_code: 200
+          register: umami_login_after_rotate
+          when: umami_login_configured.status == 401
+          changed_when: false
+          no_log: true  # contains admin password and JWT token
+
+        - name: Set active Umami API token
+          ansible.builtin.set_fact:
+            umami_api_token: >-
+              {{ umami_login_configured.json.token
+                 if umami_login_configured.status == 200
+                 else umami_login_after_rotate.json.token }}
+          no_log: true
+
+        - name: Fetch existing Umami websites
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/websites?pageSize=100"
+            method: GET
+            headers:
+              Authorization: "Bearer {{ umami_api_token }}"
+            status_code: 200
+          register: umami_existing_websites
+          changed_when: false
+          no_log: true  # contains JWT token and share IDs
+
+        - name: Ensure configured websites exist in Umami
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ umami_port }}/api/websites"
+            method: POST
+            headers:
+              Authorization: "Bearer {{ umami_api_token }}"
+            body_format: json
+            body:
+              name: "{{ item.name }}"
+              domain: "{{ item.domain }}"
+            status_code: [200, 201]
+          loop: "{{ umami_websites }}"
+          loop_control:
+            label: "{{ item.domain }}"
+          when: item.domain not in (umami_existing_websites.json.data | map(attribute='domain') | list)
+          register: umami_created_websites
+          changed_when: true
+          no_log: true  # contains JWT token
+
+        - name: Display configured Umami website IDs and tracker URL
+          ansible.builtin.debug:
+            msg: >-
+              {{ item.domain }}: website_id={{ item.id }}
+              script=https://{{ umami_public_domain }}/{{ umami_tracker_script_name }}
+          loop: >-
+            {{ (umami_existing_websites.json.data
+                + (umami_created_websites.results | default([])
+                   | selectattr('json', 'defined')
+                   | map(attribute='json') | list))
+               | selectattr('domain', 'in', (umami_websites | map(attribute='domain') | list))
+               | list }}
+          loop_control:
+            label: "{{ item.domain }}"
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart Umami Postgres
+      ansible.builtin.systemd:
+        name: umami-postgres.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Umami
+      ansible.builtin.systemd:
+        name: umami.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"

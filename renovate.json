@@ -38,6 +38,22 @@
     },
     {
       "customType": "regex",
+      "description": "Umami container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["umami_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "ghcr.io/umami-software/umami",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Umami PostgreSQL container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["umami_postgres_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "postgres",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "GitHub Actions self-hosted runner version pinned in group_vars/homelab/vars.yml",
       "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
       "matchStrings": ["github_runner_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
@@ -86,6 +102,13 @@
     {
       "description": "Host binary bumps also require updating pinned sha256/commit in group_vars/homelab/vars.yml — track via the dependency dashboard",
       "matchDepNames": ["actions/runner", "OpenRGB/OpenRGB"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "PostgreSQL major bumps require an explicit dump/restore (and PG 18 changed the PGDATA volume path) — manual review via the dependency dashboard",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     }
   ]
