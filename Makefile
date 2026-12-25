@@ -1,10 +1,5 @@
 IMAGE   := homelab-ansible
-# Detect TTY in the recipe shell rather than $(shell ...), where Make pipes
-# stdout and [ -t 1 ] is always false.
-DOCKER  := if [ -t 0 ] && [ -t 1 ]; then tty=-it; else tty=; fi; \
-             docker run --rm $$tty \
-             -v $(CURDIR):/ansible \
-             $(IMAGE)
+DOCKER  := scripts/run-ansible.sh --no-ssh $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
 .PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders gitops-status gitops-logs gitops-sync gitops-check reminders-status explain
