@@ -7,7 +7,7 @@ DOCKER  := if [ -t 0 ] && [ -t 1 ]; then tty=-it; else tty=; fi; \
              $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
 
-.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders gitops-status gitops-logs gitops-sync gitops-check reminders-status explain
+.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders edit-adguard view-adguard adguard-diff adguard-pull gitops-status gitops-logs gitops-sync gitops-check reminders-status explain
 
 ## Build the Ansible Docker image
 build:
@@ -67,6 +67,22 @@ edit-reminders: build
 view-reminders: build
 	$(DOCKER) ansible-vault view group_vars/homelab/reminders.yml
 
+## Edit encrypted playbooks/files/adguard/AdGuardHome.yaml in $EDITOR
+edit-adguard: build
+	$(DOCKER) ansible-vault edit playbooks/files/adguard/AdGuardHome.yaml
+
+## Print the decrypted AdGuard Home config (read-only)
+view-adguard: build
+	$(DOCKER) ansible-vault view playbooks/files/adguard/AdGuardHome.yaml
+
+## Show plaintext diff between live AdGuard Home config on homeserver and repo
+adguard-diff: build
+	$(ANSIBLE) python3 scripts/adguard-config.py diff
+
+## Pull live AdGuard Home config from homeserver and vault-encrypt it into the repo
+adguard-pull: build
+	$(ANSIBLE) python3 scripts/adguard-config.py pull
+
 ## One-time setup: deploy GitOps reconciler and register private runner on jofrb/homelab-deploy
 bootstrap-runner: build
 	@TOKEN="$$(gh api -X POST repos/jofrb/homelab-deploy/actions/runners/registration-token --jq .token)" && \
@@ -110,6 +126,10 @@ explain:
 	@echo "  view-vault                  Print the decrypted group_vars/homelab/vault.yml"
 	@echo "  edit-reminders              Edit group_vars/homelab/reminders.yml in \$$EDITOR"
 	@echo "  view-reminders              Print the decrypted group_vars/homelab/reminders.yml"
+	@echo "  edit-adguard                Edit encrypted AdGuardHome.yaml in \$$EDITOR"
+	@echo "  view-adguard                Print the decrypted AdGuardHome.yaml"
+	@echo "  adguard-diff                Diff live AdGuardHome.yaml on homeserver vs repo"
+	@echo "  adguard-pull                Pull live AdGuardHome.yaml and vault-encrypt into repo"
 	@echo "  bootstrap-runner            Deploy GitOps + register private GitHub Actions runner"
 	@echo "  gitops-status               Show GitOps reconciler status on homeserver"
 	@echo "  gitops-logs                 Print the last GitOps run log from homeserver"

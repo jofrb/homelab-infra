@@ -201,12 +201,13 @@ Tasks:
   devices get `[server, router]` as DNS so they fail open (some OSes query the
   secondary anyway and bypass the filter); kids' devices get the server only
   (fail closed)
-- Config goes in git, but only after first-run: the repo file is `AdGuardHome.yaml`
-  exactly as AdGuard wrote it (byte-stable, so re-applying is a no-op). `make
-  adguard-pull` fetches it from the server (admin hash swapped for a vault
-  variable), `make check` shows UI drift as a diff, `make run` writes the repo
-  version (stop → write → start), so temporary UI changes last until the next
-  apply. Until then it is UI-managed (AdGuard rewrites its own YAML)
+- Config lives in git as the ansible-vault encrypted file
+  `playbooks/files/adguard/AdGuardHome.yaml` (byte-stable as AdGuard writes it,
+  so re-applying is a no-op, while keeping the password hash, clients, schedules,
+  and custom rules out of the public repo). `make adguard-diff` inspects live
+  UI drift locally, `make adguard-pull` fetches and re-encrypts it into the repo,
+  `make edit-adguard` edits it directly, and `make run` writes the repo version
+  only on change (stop → write → start) so unchanged runs never interrupt DNS
 - [x] Playbook: deploy AdGuard Home (host network on the LAN IP, first-run setup
       via the install API, ufw rules, `data/adguard` dataset)
 - [x] Add `adguard_admin_password` to the vault, apply `playbooks/adguard.yml`,
@@ -221,10 +222,11 @@ Tasks:
       beats the network's `dns-server`. Checked 2026-10-25 with `resolvectl status`.
       Keep the router's upstream DNS independent of AdGuard, or restic, heartbeat
       and ntfy lose DNS when it's down
-- [ ] PR: config in git — `adguard-pull` + templated config, `adguard_admin_password_hash`
-      in the vault. Do after the first apply and UI setup; second apply must
-      report 0 changed. Also narrow the web UI from `0.0.0.0:3000` to the LAN IP
-      via `http.address` (setup mode can't move to a specific IP on the same port)
+- [x] PR: config in git — vault-encrypted `playbooks/files/adguard/AdGuardHome.yaml`
+      with `make adguard-pull` / `make adguard-diff` / `make edit-adguard`,
+      stop → write → start on change only (0 changed on repeat apply), and web UI
+      narrowed from `0.0.0.0:3000` to `127.0.0.1:3000` behind Traefik (direct
+      port `3000` UFW rules removed)
 - [x] ufw: DNS (53) allowed from the WireGuard network `10.0.0.0/24` via
       `adguard_allowed_networks`, not `allowed_networks` (that also opens SSH and
       Immich)
@@ -261,12 +263,12 @@ Tasks:
       router-side peers must reach only 192.168.88.6:53 (router forward rule),
       never SSH/Immich. Otherwise use Screen Time's web filter, and lock "Cellular
       Data Changes" if the phone should be Wi-Fi-only
-- [ ] Once the config has matured (phones, pause switch and per-client rules settled
-      in the UI), run `make adguard-pull` (needs the "PR: config in git" item above)
-      and commit `AdGuardHome.yaml`. Pulling earlier only captures churn
+- [ ] Once phones, pause switch, and per-client rules are added in the UI, run
+      `make adguard-pull` to commit the updated encrypted `AdGuardHome.yaml`
 - [ ] Reminder: progress AdGuard maturity soon. Last touched 2026-10-25; the phone,
       pause switch and kids' items above are what decide when the config is ready
-- [ ] Add `/data/adguard/conf` to the restic backup (config is not in git)
+- [x] ~~Add `/data/adguard/conf` to the restic backup~~ — superseded by vault-encrypted
+      `AdGuardHome.yaml` in git (`/data/adguard/work` is ephemeral logs/stats/cache)
 - [x] Renovate regex manager for `adguard_version` (Quadlet `.container.j2` files
       aren't picked up by default)
 
@@ -282,9 +284,9 @@ Tasks:
 - Single entry point — do this before adding more services
 - [x] Playbook: deploy Traefik container + config (`playbooks/traefik.yml`, routes
       in `playbooks/templates/traefik/routes.yaml.j2`). Wildcard issued 2026-10-31
-- [x] AdGuard rewrite (UI): wildcard `*.froeb.se` → `192.168.88.6`. One rule
-      covers every Traefik service, so no per-service DNS. Lives in the UI until
-      `adguard-pull` captures it with the rest of the config
+- [x] AdGuard rewrite: wildcard `*.froeb.se` → `192.168.88.6`. One rule covers
+      every Traefik service, so no per-service DNS; captured in the encrypted
+      `playbooks/files/adguard/AdGuardHome.yaml` via `make adguard-pull`
 - [x] Cloudflare: public wildcard `*.froeb.se` → `192.168.88.6`, DNS only (not
       proxied, since Cloudflare can't reach a private IP). Makes the public answer
       match AdGuard's. Without it, clients that query the router got the proxied
