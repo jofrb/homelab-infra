@@ -40,12 +40,15 @@
         src: "{{ item }}"
       loop: "{{ adguard_allowed_networks }}"
 
-    - name: Allow AdGuard Home web UI from trusted networks
+    # AdGuard Home's web UI binds 127.0.0.1:3000 behind Traefik (adguard.froeb.se),
+    # so direct port 3000 access is no longer needed; remove any legacy allow rules.
+    - name: Remove legacy direct AdGuard Home web UI rules
       community.general.ufw:
         rule: allow
         port: "{{ adguard_web_port }}"
         proto: tcp
         src: "{{ item }}"
+        delete: true
       loop: "{{ allowed_networks }}"
 
     - name: Allow HTTP and HTTPS to Traefik from LAN and WireGuard
