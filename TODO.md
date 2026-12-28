@@ -760,6 +760,31 @@ Tasks:
         and `openrgb_version` in `group_vars/homelab/vars.yml` (note checksum/commit
         updates needed alongside version bumps)
 
+### 24. Linkwarden — self-hosted bookmark & archive manager
+
+- Backend for decoupled browser bookmarks (Zen Browser via Floccus + Linkwarden
+  browser extension) with full-page archiving (screenshots, PDFs, monolith HTML
+  snapshots) and Meilisearch full-text search
+- Podman Quadlets (`ghcr.io/linkwarden/linkwarden`, `postgres:16-alpine`,
+  `getmeili/meilisearch`), pinned to explicit image tags and tracked in
+  `renovate.json`, bound to `127.0.0.1:3002` behind Traefik at
+  `https://linkwarden.froeb.se` (LAN + WireGuard)
+- Persistence & backups: ZFS datasets `data/linkwarden` (`/data/linkwarden/data`
+  → `/data/data` archives, `meilisearch/`, `backups/`) and
+  `data/linkwarden/postgres` (`recordsize=8192`); daily `restic-backup` dumps
+  PostgreSQL via `pg_dump` and snapshots both the dump and `/data/linkwarden/data`
+  to Backblaze B2 (`--tag linkwarden`), wired into `zfs-scrub` repair
+- [x] Add `linkwarden_db_password`, `linkwarden_nextauth_secret`, and
+      `linkwarden_meili_master_key` to `group_vars/homelab/vault.yml`
+- [x] Playbook: deploy Linkwarden stack (`playbooks/linkwarden.yml`), ZFS
+      datasets, Traefik `websecure` router, restic + ZFS scrub integration,
+      runner sandbox isolation, and Renovate pin tracking
+- [ ] After deploy: create initial admin account at `https://linkwarden.froeb.se`,
+      then set `linkwarden_disable_registration: true` in
+      `group_vars/homelab/vars.yml` and open a follow-up PR
+- [ ] Generate a non-expiring Access Token (*Settings → Access Tokens*) and
+      configure Floccus (`https://linkwarden.froeb.se/`) + Linkwarden extension
+
 ## Backlog / polish
 
 - [x] Pin `ansible_python_interpreter: /usr/bin/python3.12` in `group_vars/all.yml` to silence discovery warning
