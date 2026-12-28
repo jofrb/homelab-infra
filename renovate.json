@@ -54,6 +54,30 @@
     },
     {
       "customType": "regex",
+      "description": "Linkwarden container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["linkwarden_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "ghcr.io/linkwarden/linkwarden",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Linkwarden PostgreSQL container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["linkwarden_postgres_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "postgres",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Linkwarden Meilisearch container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["linkwarden_meilisearch_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "getmeili/meilisearch",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "GitHub Actions self-hosted runner version pinned in group_vars/homelab/vars.yml",
       "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
       "matchStrings": ["github_runner_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"],
@@ -109,6 +133,13 @@
       "matchDatasources": ["docker"],
       "matchDepNames": ["postgres"],
       "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Meilisearch minor/major bumps change on-disk database format and require a dump/reindex — manual review via the dependency dashboard",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["getmeili/meilisearch"],
+      "matchUpdateTypes": ["major", "minor"],
       "dependencyDashboardApproval": true
     }
   ]

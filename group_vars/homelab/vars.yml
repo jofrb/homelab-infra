@@ -40,6 +40,18 @@ umami_websites:
   - name: frobpartner.se
     domain: frobpartner.se
 
+# Linkwarden (self-hosted bookmark & archive manager, Podman Quadlets)
+linkwarden_version: "v2.18.0"
+linkwarden_postgres_version: "16.16-alpine"
+linkwarden_meilisearch_version: "v1.13.3"
+linkwarden_app_dir: /data/linkwarden
+linkwarden_db_name: linkwarden
+linkwarden_db_user: linkwarden
+linkwarden_port: 3002  # 3000 is AdGuard Home, 3001 is Umami
+linkwarden_domain: "linkwarden.{{ traefik_domain }}"
+# Flip to true after creating the initial admin account in the web UI.
+linkwarden_disable_registration: false
+
 # Knowledge store (TODO item 8): owned by the human login so kb and the Claude Code
 # and Codex sessions on the server can all write to it.
 knowledge_dir: /data/knowledge
@@ -101,6 +113,9 @@ openrgb_dir: /opt/openrgb
 restic_b2_bucket: strutserver-restic-backup
 restic_backup_paths:
   - /data/photos
+restic_linkwarden_backup_paths:
+  - "{{ linkwarden_app_dir }}/data"
+  - "{{ linkwarden_app_dir }}/backups"
 
 # Pull-based GitOps reconciler (playbooks/gitops.yml)
 # Triggered on merge to main by the private GitHub Actions runner in
@@ -155,3 +170,6 @@ reminders_overdue_interval_days: 2
 #   umami_db_password:          <strong password for Umami PostgreSQL, e.g. openssl rand -hex 24>
 #   umami_app_secret:           <random 32+ char string, e.g. openssl rand -hex 32>
 #   umami_admin_password:       <strong password replacing Umami's default admin/umami login>
+#   linkwarden_db_password:     <strong password for Linkwarden PostgreSQL, e.g. openssl rand -hex 24>
+#   linkwarden_nextauth_secret: <random 32+ char string, e.g. openssl rand -hex 32>
+#   linkwarden_meili_master_key: <random 32+ char string for Meilisearch, e.g. openssl rand -hex 32>

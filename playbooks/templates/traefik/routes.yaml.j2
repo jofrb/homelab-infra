@@ -55,6 +55,14 @@ http:
       service: umami
       tls:
         certResolver: letsencrypt
+    # Linkwarden bookmark & archive manager — LAN and WireGuard only.
+    linkwarden:
+      rule: "Host(`{{ linkwarden_domain }}`)"
+      entryPoints:
+        - websecure
+      service: linkwarden
+      tls:
+        certResolver: letsencrypt
 
   services:
     immich:
@@ -74,6 +82,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://127.0.0.1:{{ umami_port }}"
+    linkwarden:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:{{ linkwarden_port }}"
 
   serversTransports:
     # NanoKVM Pro serves HTTPS with a self-signed cert (CN=localhost) and

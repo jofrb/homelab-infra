@@ -1,0 +1,31 @@
+[Unit]
+Description=Linkwarden Bookmark Manager
+After=network-online.target linkwarden-postgres.service linkwarden-meilisearch.service
+Requires=linkwarden-postgres.service linkwarden-meilisearch.service
+
+[Container]
+Image=ghcr.io/linkwarden/linkwarden:{{ linkwarden_version }}
+ContainerName=linkwarden
+HostName=linkwarden
+EnvironmentFile=/etc/linkwarden/linkwarden.env
+Volume={{ linkwarden_app_dir }}/data:/data/data
+Volume=/etc/localtime:/etc/localtime:ro
+Network=linkwarden.network
+# Extra /dev/shm headroom for Playwright's headless Chromium when archiving
+# heavy pages (screenshots, PDFs, monolith snapshots).
+ShmSize=512m
+# Loopback only: Traefik proxies HTTPS traffic from websecure (LAN/WireGuard).
+# No UFW rule is needed.
+PublishPort=127.0.0.1:{{ linkwarden_port }}:3000
+HealthCmd=/usr/bin/curl -fsS http://127.0.0.1:3000/ || exit 1
+HealthInterval=30s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
