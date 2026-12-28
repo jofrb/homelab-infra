@@ -40,11 +40,14 @@ damaged_files() {
 # dir and rename over the original: restoring in place would read-modify-write
 # the corrupt records and fail with EIO.
 restore_file() {
-  local path=$1 tmp pattern
+  local path=$1 tmp pattern tag=photos
+  case "$path" in
+    {{ linkwarden_app_dir }}/*) tag=linkwarden ;;
+  esac
   # Escape restic's glob characters so the path matches literally.
   pattern=$(printf '%s' "$path" | sed -e 's/[][*?\\]/\\&/g')
   tmp=$(mktemp -d "$(dirname "$path")/.zfs-repair.XXXXXX") || return 1
-  if restic restore latest --retry-lock 2h --tag photos --target "$tmp" --include "$pattern" \
+  if restic restore latest --retry-lock 2h --tag "$tag" --target "$tmp" --include "$pattern" \
       && [[ -f "${tmp}${path}" ]] \
       && mv -f "${tmp}${path}" "$path"; then
     rm -rf "$tmp"

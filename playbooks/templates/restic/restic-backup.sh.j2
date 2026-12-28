@@ -25,10 +25,39 @@ restic backup \
   --tag photos \
   {{ restic_backup_paths | join(' \\\n  ') }}
 
-# Keep 7 daily, 4 weekly, 12 monthly snapshots; remove the rest.
+# Back up Linkwarden: take a consistent logical PostgreSQL dump first, then
+# snapshot the dump alongside Linkwarden's archive directory (/data/data).
+if [[ -d {{ linkwarden_app_dir }}/backups ]]; then
+  LINKWARDEN_DUMP="{{ linkwarden_app_dir }}/backups/linkwarden.sql"
+  (
+    umask 077
+    podman exec linkwarden-postgres pg_dump \
+      --username="{{ linkwarden_db_user }}" \
+      --dbname="{{ linkwarden_db_name }}" \
+      --clean --if-exists \
+      > "${LINKWARDEN_DUMP}.tmp"
+  )
+  mv -f "${LINKWARDEN_DUMP}.tmp" "${LINKWARDEN_DUMP}"
+
+  restic backup \
+    --verbose \
+    --tag linkwarden \
+    {{ restic_linkwarden_backup_paths | join(' \\\n    ') }}
+fi
+
+# Keep 7 daily, 4 weekly, 12 monthly snapshots per tag; prune once at the end.
 restic forget \
-  --prune \
   --keep-daily   7 \
   --keep-weekly  4 \
   --keep-monthly 12 \
   --tag photos
+
+if [[ -d {{ linkwarden_app_dir }}/backups ]]; then
+  restic forget \
+    --keep-daily   7 \
+    --keep-weekly  4 \
+    --keep-monthly 12 \
+    --tag linkwarden
+fi
+
+restic prune

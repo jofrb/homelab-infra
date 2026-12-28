@@ -13,4 +13,7 @@ zfs_datasets:
   - name: data/umami
   - name: data/umami/postgres
     recordsize: "8192"
+  - name: data/linkwarden
+  - name: data/linkwarden/postgres
+    recordsize: "8192"
   - name: data/knowledge

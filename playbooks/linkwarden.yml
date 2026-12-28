@@ -1,0 +1,178 @@
+---
+# Deploy Linkwarden + PostgreSQL + Meilisearch via Podman Quadlets.
+#
+# Linkwarden binds 127.0.0.1:{{ linkwarden_port }} (loopback only) so it stays
+# clear of AdGuard Home (:3000) and Umami (:3001) and requires no UFW port
+# openings. Traefik exposes it over HTTPS at https://{{ linkwarden_domain }}
+# on LAN and WireGuard.
+#
+# Persistence & backups:
+#   - PostgreSQL data lives on the ZFS dataset data/linkwarden/postgres
+#     (recordsize=8192); restic-backup takes a consistent logical pg_dump into
+#     {{ linkwarden_app_dir }}/backups/linkwarden.sql before snapshotting.
+#   - Archived web assets (screenshots, PDFs, monolith snapshots) live in
+#     {{ linkwarden_app_dir }}/data (mounted at /data/data) and are backed up
+#     to Backblaze B2 by restic alongside the PostgreSQL dump.
+#   - Meilisearch index lives in {{ linkwarden_app_dir }}/meilisearch and can
+#     be rebuilt from PostgreSQL.
+#
+# First-run account creation:
+#   Public registration starts open (linkwarden_disable_registration: false)
+#   so the initial admin user can be created at https://{{ linkwarden_domain }}.
+#   After creating your account, set linkwarden_disable_registration: true in
+#   group_vars/homelab/vars.yml and re-apply to disable public signups.
+#
+# Prerequisites:
+#   1. playbooks/zfs.yml and playbooks/podman.yml applied first.
+#   2. vault.yml must contain:
+#        linkwarden_db_password:      <strong password, e.g. openssl rand -hex 24>
+#        linkwarden_nextauth_secret:  <random secret, e.g. openssl rand -hex 32>
+#        linkwarden_meili_master_key: <random secret, e.g. openssl rand -hex 32>
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/linkwarden.yml
+
+- name: Deploy Linkwarden
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require Linkwarden secrets in the vault
+      ansible.builtin.assert:
+        that:
+          - linkwarden_db_password is defined
+          - linkwarden_nextauth_secret is defined
+          - linkwarden_meili_master_key is defined
+        fail_msg: >-
+          Missing Linkwarden vault keys (linkwarden_db_password,
+          linkwarden_nextauth_secret, linkwarden_meili_master_key) in
+          group_vars/homelab/vault.yml
+        quiet: true
+
+    # Omit owner/group on container-managed data dirs (Postgres chowns its data
+    # directory to uid 70 on startup; forcing root here would cause drift).
+    - name: Create Linkwarden persistent data directories
+      ansible.builtin.file:
+        path: "{{ linkwarden_app_dir }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - postgres
+        - data
+        - meilisearch
+        - backups
+
+    - name: Create /etc/linkwarden
+      ansible.builtin.file:
+        path: /etc/linkwarden
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Deploy Linkwarden environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/linkwarden/linkwarden.env.j2"
+        dest: /etc/linkwarden/linkwarden.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true  # contains DB password, NEXTAUTH_SECRET, and MEILI_MASTER_KEY
+      notify:
+        - Restart Linkwarden Postgres
+        - Restart Linkwarden Meilisearch
+        - Restart Linkwarden
+
+    - name: Deploy Linkwarden Podman network Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/linkwarden/linkwarden.network.j2"
+        dest: /etc/containers/systemd/linkwarden.network
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Deploy Linkwarden PostgreSQL container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/linkwarden/linkwarden-postgres.container.j2"
+        dest: /etc/containers/systemd/linkwarden-postgres.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Linkwarden Postgres
+
+    - name: Deploy Linkwarden Meilisearch container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/linkwarden/linkwarden-meilisearch.container.j2"
+        dest: /etc/containers/systemd/linkwarden-meilisearch.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Linkwarden Meilisearch
+
+    - name: Deploy Linkwarden application container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/linkwarden/linkwarden.container.j2"
+        dest: /etc/containers/systemd/linkwarden.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Linkwarden
+
+    # Quadlet units only exist after the generator runs, so reload before starting.
+    - name: Apply pending systemd reload/restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start Linkwarden services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - linkwarden-postgres.service
+        - linkwarden-meilisearch.service
+        - linkwarden.service
+      # In --check the Quadlets aren't generated yet on first deploy, so the
+      # units don't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Wait for Linkwarden to become ready
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ linkwarden_port }}/api/v1/config"
+        status_code: 200
+      register: linkwarden_ready
+      until: linkwarden_ready.status == 200
+      retries: 60
+      delay: 2
+      changed_when: false
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart Linkwarden Postgres
+      ansible.builtin.systemd:
+        name: linkwarden-postgres.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Linkwarden Meilisearch
+      ansible.builtin.systemd:
+        name: linkwarden-meilisearch.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Linkwarden
+      ansible.builtin.systemd:
+        name: linkwarden.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"

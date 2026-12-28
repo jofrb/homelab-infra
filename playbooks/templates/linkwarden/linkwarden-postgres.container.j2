@@ -1,0 +1,23 @@
+[Unit]
+Description=Linkwarden PostgreSQL
+After=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:{{ linkwarden_postgres_version }}
+ContainerName=linkwarden-postgres
+HostName=linkwarden-postgres
+EnvironmentFile=/etc/linkwarden/linkwarden.env
+Volume={{ linkwarden_app_dir }}/postgres:/var/lib/postgresql/data
+Volume=/etc/localtime:/etc/localtime:ro
+Network=linkwarden.network
+HealthCmd=pg_isready --dbname={{ linkwarden_db_name }} --username={{ linkwarden_db_user }} || exit 1
+HealthInterval=10s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

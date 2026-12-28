@@ -1,0 +1,23 @@
+[Unit]
+Description=Linkwarden Meilisearch
+After=network-online.target
+
+[Container]
+Image=docker.io/getmeili/meilisearch:{{ linkwarden_meilisearch_version }}
+ContainerName=linkwarden-meilisearch
+HostName=linkwarden-meilisearch
+EnvironmentFile=/etc/linkwarden/linkwarden.env
+Volume={{ linkwarden_app_dir }}/meilisearch:/meili_data
+Volume=/etc/localtime:/etc/localtime:ro
+Network=linkwarden.network
+HealthCmd=curl -fsS http://127.0.0.1:7700/health || exit 1
+HealthInterval=15s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
