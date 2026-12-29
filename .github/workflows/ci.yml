@@ -35,3 +35,29 @@ jobs:
 
       - name: Run syntax check
         run: ansible-playbook site.yml --syntax-check
+
+  tofu:
+    name: opentofu-validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+
+      - name: Check OpenTofu formatting
+        run: tofu fmt -check -recursive -diff tofu
+
+      - name: Validate OpenTofu stacks
+        env:
+          TF_VAR_state_encryption_passphrase: validate-only-not-a-real-passphrase
+        run: |
+          set -euo pipefail
+          for dir in tofu/*/; do
+            [ -d "$dir" ] || continue
+            echo "==> Validating $dir"
+            tofu -chdir="$dir" init -backend=false -input=false -no-color
+            tofu -chdir="$dir" validate -no-color
+          done

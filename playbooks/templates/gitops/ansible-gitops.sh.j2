@@ -26,6 +26,7 @@ VAULT_PASS="${CONF_DIR}/vault-password"
 STATE_DIR="/var/lib/ansible-gitops"
 REPO_DIR="${STATE_DIR}/repo"
 RUNS_DIR="${STATE_DIR}/runs"
+TOFU_CACHE_DIR="${STATE_DIR}/tofu-plugins"
 STATE_FILE="${STATE_DIR}/state"
 LAST_LOG="${STATE_DIR}/last-run.log"
 LOCK_FILE="/run/ansible-gitops.lock"
@@ -185,6 +186,70 @@ run_playbook() {
     ansible-playbook site.yml "$@" 2>&1 | tee -a "$log_file"
 }
 
+run_tofu_stack() {
+  local log_file="$1"
+  local stack="$2"
+  shift 2
+  mkdir -p "$TOFU_CACHE_DIR"
+  podman run --rm \
+    --log-driver=none \
+    --network=host \
+    -v "${REPO_DIR}:/ansible:ro" \
+    -v "${VAULT_PASS}:/run/ansible-gitops/vault-password:ro" \
+    -v "${TOFU_CACHE_DIR}:/var/cache/tofu-plugins" \
+    -e ANSIBLE_VAULT_PASSWORD_FILE=/run/ansible-gitops/vault-password \
+    -e TF_PLUGIN_CACHE_DIR=/var/cache/tofu-plugins \
+    -e "TF_DATA_DIR=/tmp/tofu-data/${stack}" \
+    -e TF_IN_AUTOMATION=1 \
+    "$IMAGE" \
+    python3 /ansible/scripts/tofu-exec.py "$stack" "$@" 2>&1 | tee -a "$log_file"
+  return "${PIPESTATUS[0]}"
+}
+
+# Reconcile every OpenTofu stack under tofu/*/.
+run_tofu_apply() {
+  local log_file="$1"
+  local stack_dir stack
+  if [[ ! -d "${REPO_DIR}/tofu" ]]; then
+    return 0
+  fi
+  for stack_dir in "${REPO_DIR}"/tofu/*/; do
+    [[ -d "$stack_dir" ]] || continue
+    stack="$(basename "$stack_dir")"
+    echo "=== OpenTofu apply: ${stack} ===" | tee -a "$log_file"
+    if ! run_tofu_stack "$log_file" "$stack" --with-init apply -auto-approve -input=false -no-color; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+# Run drift check (`plan -detailed-exitcode`) for every stack under tofu/*/.
+# Sets TOFU_DRIFT_STACKS and TOFU_FAILED_STACKS.
+run_tofu_check() {
+  local log_file="$1"
+  local stack_dir stack plan_rc
+  TOFU_DRIFT_STACKS=0
+  TOFU_FAILED_STACKS=0
+  if [[ ! -d "${REPO_DIR}/tofu" ]]; then
+    return 0
+  fi
+  for stack_dir in "${REPO_DIR}"/tofu/*/; do
+    [[ -d "$stack_dir" ]] || continue
+    stack="$(basename "$stack_dir")"
+    echo "=== OpenTofu drift check: ${stack} ===" | tee -a "$log_file"
+    set +e
+    run_tofu_stack "$log_file" "$stack" --with-init plan -detailed-exitcode -input=false -no-color
+    plan_rc=$?
+    set -e
+    if (( plan_rc == 2 )); then
+      TOFU_DRIFT_STACKS=$((TOFU_DRIFT_STACKS + 1))
+    elif (( plan_rc != 0 )); then
+      TOFU_FAILED_STACKS=$((TOFU_FAILED_STACKS + 1))
+    fi
+  done
+}
+
 extract_recap() {
   local log_file="$1"
   awk '/^PLAY RECAP/{found=1; next} found && /ok=/{gsub(/^[ \t]+|[ \t]+$/, ""); print; exit}' "$log_file"
@@ -248,6 +313,12 @@ if [[ "$MODE" == "check" ]]; then
   rc=$?
   set -e
 
+  TOFU_DRIFT_STACKS=0
+  TOFU_FAILED_STACKS=0
+  if (( rc == 0 )); then
+    run_tofu_check "$log_file"
+  fi
+
   prune_logs
   recap="$(extract_recap "$log_file")"
   changed="$(extract_stat "$recap" changed)"
@@ -255,7 +326,7 @@ if [[ "$MODE" == "check" ]]; then
   unreachable="$(extract_stat "$recap" unreachable)"
   STATE_LAST_DRIFT_CHECK_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  if (( rc != 0 )) || (( ${failed:-0} > 0 )) || (( ${unreachable:-0} > 0 )); then
+  if (( rc != 0 )) || (( ${failed:-0} > 0 )) || (( ${unreachable:-0} > 0 )) || (( TOFU_FAILED_STACKS > 0 )); then
     STATE_LAST_DRIFT_STATUS="failed"
     write_state
     tail_msg="$(tail -n 20 "$log_file")"
@@ -264,19 +335,20 @@ if [[ "$MODE" == "check" ]]; then
       "high" \
       "rotating_light" \
       "Commit: ${short_sha}
-Recap: ${recap:-exit ${rc}}
+Recap: ${recap:-exit ${rc}} (tofu_failed=${TOFU_FAILED_STACKS})
 
 ${tail_msg}"
     exit 1
-  elif (( ${changed:-0} > 0 )); then
-    STATE_LAST_DRIFT_STATUS="drift (changed=${changed})"
+  elif (( ${changed:-0} > 0 )) || (( TOFU_DRIFT_STACKS > 0 )); then
+    STATE_LAST_DRIFT_STATUS="drift (ansible=${changed:-0}, tofu=${TOFU_DRIFT_STACKS})"
     write_state
     notify_ntfy \
-      "GitOps drift detected on ${HOST_NAME} (${changed} changed)" \
+      "GitOps drift detected on ${HOST_NAME} (ansible=${changed:-0}, tofu=${TOFU_DRIFT_STACKS})" \
       "default" \
       "warning" \
       "Commit: ${short_sha}
 Recap: ${recap}
+OpenTofu drifted stacks: ${TOFU_DRIFT_STACKS}
 Inspect: journalctl -u ansible-gitops-drift -n 100
 Reconcile: make gitops-sync"
     exit 0
@@ -337,6 +409,10 @@ ensure_image "$log_file"
 rc=$?
 if (( rc == 0 )); then
   run_playbook "$log_file"
+  rc=$?
+fi
+if (( rc == 0 )); then
+  run_tofu_apply "$log_file"
   rc=$?
 fi
 set -e

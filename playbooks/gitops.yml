@@ -60,6 +60,7 @@
       loop:
         - /var/lib/ansible-gitops
         - /var/lib/ansible-gitops/runs
+        - /var/lib/ansible-gitops/tofu-plugins
 
     # Dedicated local-only SSH key so the containerized reconciler can connect
     # to the ansible user without exposing any external workstation key.
