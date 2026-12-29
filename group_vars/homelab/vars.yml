@@ -173,3 +173,8 @@ reminders_overdue_interval_days: 2
 #   linkwarden_db_password:     <strong password for Linkwarden PostgreSQL, e.g. openssl rand -hex 24>
 #   linkwarden_nextauth_secret: <random 32+ char string, e.g. openssl rand -hex 32>
 #   linkwarden_meili_master_key: <random 32+ char string for Meilisearch, e.g. openssl rand -hex 32>
+#   tofu_b2_key_id:             <Backblaze B2 keyID scoped to OpenTofu state bucket>
+#   tofu_b2_app_key:            <Backblaze B2 applicationKey scoped to OpenTofu state bucket>
+#   tofu_state_passphrase:      <strong passphrase for OpenTofu client-side state encryption>
+#   tofu_cloudflare_api_token:  <Cloudflare account API token: Tunnel Edit + Zone Read + DNS Edit on froeb.se>
+#   tofu_cloudflare_account_id: <Cloudflare account ID>
