@@ -298,10 +298,10 @@ Tasks:
       change on lease renewal (Wi-Fi off/on)
 - [x] AdGuard web UI behind Traefik at `adguard.froeb.se` (LAN and WireGuard)
 - [x] NanoKVM Pro behind Traefik at `kvm.froeb.se` (LAN and WireGuard; keep direct IP bookmarked as out-of-band fallback when `homeserver` is down)
-- [ ] Manage Cloudflare DNS through Ansible (`community.general.cloudflare_dns`,
-      `hosts: localhost`, token `traefik_cf_dns_api_token`). Wildcard `*` → server
-      IP, DNS only, from `ansible_host`. Today it's set by hand in the dashboard.
-      Also delete the leftover Loopia-era records with `state: absent`
+- [x] Manage Cloudflare DNS declaratively via OpenTofu (`tofu/cloudflare/dns.tf`,
+      superseded Ansible `community.general.cloudflare_dns` plan — manages wildcard
+      `*.froeb.se` → `192.168.88.6`, future tunnel CNAMEs, and the existing iCloud
+      Mail / DMARC records via GitOps)
 - [ ] Migrate Immich to sit behind Traefik (close the direct `:2283` publish)
 
 ### 4. Cloudflare Tunnel — external access
@@ -338,14 +338,17 @@ Tasks:
         `site.yml` after Traefik), QUIC sysctls, `/ready` check, `-/etc/cloudflared` in
         `github-runner.service.j2`, and Renovate regex manager for `cloudflared_version`
 - Phase 2 — Cloudflare GitOps via OpenTofu:
-  - [ ] Set up OpenTofu with the `cloudflare/cloudflare` provider and encrypted remote
-        state (e.g. private Backblaze B2 S3 bucket with OpenTofu client-side state
-        encryption)
-  - [ ] Declaratively manage the tunnel (`cloudflare_zero_trust_tunnel_cloudflared`,
-        import existing), ingress config (`cloudflare_zero_trust_tunnel_cloudflared_config`
-        → `https://127.0.0.1:8443` with `origin_server_name` + `http_status:404` catch-all),
-        and DNS records (`cloudflare_dns_record` for public CNAMEs and wildcard `*.froeb.se`
-        from item 3)
+  - [x] Set up OpenTofu (`1.13.12` pinned in `Dockerfile` + Renovate) with the
+        `cloudflare/cloudflare` v5 provider, encrypted remote state in private Backblaze B2
+        (`strutserver-tofu-state`, OpenTofu PBKDF2 + AES-GCM client-side encryption),
+        PR CI (`tofu fmt` + `tofu validate`), and full `ansible-gitops` reconciliation
+        (auto-apply on merge to `main` + daily drift check)
+  - [x] Declaratively manage the tunnel (`cloudflare_zero_trust_tunnel_cloudflared`,
+        imported existing `homelab` tunnel with `prevent_destroy`), ingress config
+        (`cloudflare_zero_trust_tunnel_cloudflared_config` → `https://127.0.0.1:8443`
+        with `origin_server_name` + `http_status:404` catch-all), and all `froeb.se`
+        DNS records (`cloudflare_dns_record` for wildcard `*.froeb.se`, public CNAMEs,
+        and iCloud Mail / DMARC records)
 - Phase 3 — Expose Immich (`foto.froeb.se`):
   - [ ] Traefik: add `foto.froeb.se` router attached to `[websecure, tunnel]` pointing to
         Immich (`http://127.0.0.1:2283`)
