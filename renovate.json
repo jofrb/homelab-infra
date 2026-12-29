@@ -95,6 +95,18 @@
       "registryUrlTemplate": "https://codeberg.org",
       "extractVersionTemplate": "^release_(?<version>[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)$",
       "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "description": "OpenTofu release version pinned in the Dockerfile and CI workflow",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/", "/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "ARG OPENTOFU_VERSION=(?<currentValue>[0-9][^\\s#]*)",
+        "tofu_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"
+      ],
+      "depNameTemplate": "opentofu/opentofu",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
     }
   ],
   "packageRules": [
@@ -124,8 +136,8 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Host binary bumps also require updating pinned sha256/commit in group_vars/homelab/vars.yml — track via the dependency dashboard",
-      "matchDepNames": ["actions/runner", "OpenRGB/OpenRGB"],
+      "description": "Host and container binary bumps also require updating pinned sha256/commit — track via the dependency dashboard",
+      "matchDepNames": ["actions/runner", "OpenRGB/OpenRGB", "opentofu/opentofu"],
       "dependencyDashboardApproval": true
     },
     {

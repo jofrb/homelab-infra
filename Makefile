@@ -1,8 +1,10 @@
 IMAGE   := homelab-ansible
 DOCKER  := scripts/run-ansible.sh --no-ssh $(IMAGE)
 ANSIBLE := scripts/run-ansible.sh $(IMAGE)
+TOFU    := scripts/run-tofu.sh $(IMAGE)
+STACK   ?= cloudflare
 
-.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders edit-adguard view-adguard adguard-diff adguard-pull gitops-status gitops-logs gitops-sync gitops-check reminders-status explain
+.PHONY: build ping bootstrap bootstrap-runner check run playbook lint test vault edit-vault view-vault edit-reminders view-reminders edit-adguard view-adguard adguard-diff adguard-pull gitops-status gitops-logs gitops-sync gitops-check reminders-status tofu-fmt tofu-validate tofu-init tofu-plan tofu-apply tofu explain
 
 ## Build the Ansible Docker image
 build:
@@ -32,9 +34,42 @@ run: build
 playbook: build
 	$(ANSIBLE) ansible-playbook $(PLAYBOOK) $(ARGS)
 
-## Lint the repo with ansible-lint (same check as CI)
-lint: build
+## Lint the repo with ansible-lint and OpenTofu validation (same checks as CI)
+lint: build tofu-validate
 	$(DOCKER) ansible-lint
+
+## Format all OpenTofu files in place
+tofu-fmt: build
+	$(DOCKER) tofu fmt -recursive tofu
+
+## Check OpenTofu formatting and validate every stack (no remote state needed)
+tofu-validate: build
+	$(DOCKER) bash -euo pipefail -c '\
+	  [ -d tofu ] || exit 0; \
+	  export TF_VAR_state_encryption_passphrase="validate-only-not-a-real-passphrase"; \
+	  tofu fmt -check -recursive -diff tofu; \
+	  for dir in tofu/*/; do \
+	    [ -d "$$dir" ] || continue; \
+	    echo "==> Validating $$dir"; \
+	    TF_DATA_DIR="/tmp/tofu-validate/$$(basename "$$dir")" tofu -chdir="$$dir" init -backend=false -input=false -no-color >/dev/null; \
+	    TF_DATA_DIR="/tmp/tofu-validate/$$(basename "$$dir")" tofu -chdir="$$dir" validate -no-color; \
+	  done'
+
+## Initialize an OpenTofu stack against encrypted B2 remote state. Usage: make tofu-init [STACK=cloudflare]
+tofu-init: build
+	$(TOFU) $(STACK) init
+
+## Plan OpenTofu changes for a stack. Usage: make tofu-plan [STACK=cloudflare]
+tofu-plan: build
+	$(TOFU) $(STACK) plan
+
+## Apply OpenTofu changes for a stack. Usage: make tofu-apply [STACK=cloudflare]
+tofu-apply: build
+	$(TOFU) $(STACK) apply
+
+## Run an arbitrary OpenTofu command. Usage: make tofu [STACK=cloudflare] CMD="state list"
+tofu: build
+	$(TOFU) $(STACK) $(CMD)
 
 ## Run all tests: lint, then the knowledge store checks on the server over ssh.
 ## scripts/zfs-scrub-test.sh is not included: it runs as root on the server and
@@ -114,7 +149,13 @@ explain:
 	@echo "  check                       Dry-run: show what would change without applying anything"
 	@echo "  run                         Apply all playbooks (site.yml)"
 	@echo "  playbook PLAYBOOK=path.yml  Run a single playbook (optional: ARGS=...)"
-	@echo "  lint                        Run ansible-lint (same check as CI)"
+	@echo "  lint                        Run ansible-lint and OpenTofu validate (same checks as CI)"
+	@echo "  tofu-fmt                    Format all OpenTofu files under tofu/"
+	@echo "  tofu-validate               Check OpenTofu formatting and validate all stacks"
+	@echo "  tofu-init [STACK=cloudflare]  Initialize OpenTofu stack with encrypted B2 backend"
+	@echo "  tofu-plan [STACK=cloudflare]  Preview OpenTofu changes for a stack"
+	@echo "  tofu-apply [STACK=cloudflare] Apply OpenTofu changes for a stack"
+	@echo "  tofu CMD='...' [STACK=...]  Run an arbitrary OpenTofu command"
 	@echo "  test                        Run lint and the knowledge store checks on the server"
 	@echo "  vault CMD='...'             Run an ansible-vault command"
 	@echo "  edit-vault                  Edit group_vars/homelab/vault.yml in \$$EDITOR"
