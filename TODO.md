@@ -350,11 +350,12 @@ Tasks:
         DNS records (`cloudflare_dns_record` for wildcard `*.froeb.se`, public CNAMEs,
         and iCloud Mail / DMARC records)
 - Phase 3 — Expose Immich (`foto.froeb.se`):
-  - [ ] Traefik: add `foto.froeb.se` router attached to `[websecure, tunnel]` pointing to
+  - [x] Traefik: add `foto.froeb.se` router attached to `[websecure, tunnel]` pointing to
         Immich (`http://127.0.0.1:2283`)
-  - [ ] OpenTofu (or Cloudflare Dashboard): route `foto.froeb.se` → `https://127.0.0.1:8443`
-        (`origin_server_name: foto.froeb.se`) and proxied CNAME
-        `foto.froeb.se` → `<tunnel-id>.cfargotunnel.com`
+  - [x] OpenTofu: route `foto.froeb.se` → `https://127.0.0.1:8443`
+        (`origin_server_name: foto.froeb.se`), proxied CNAME
+        `foto.froeb.se` → `<tunnel-id>.cfargotunnel.com`, and Cloudflare WAF rules
+        (`waf.tf`: geo allowlist `SE` + `/api/auth/login` rate limiting)
   - [ ] Immich Admin UI: set External Domain to `https://foto.froeb.se` so shared album
         links use the public URL while own LAN/WireGuard traffic keeps using `immich.froeb.se`
 
