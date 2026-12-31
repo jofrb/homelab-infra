@@ -783,7 +783,7 @@ Tasks:
 - [x] Playbook: deploy Linkwarden stack (`playbooks/linkwarden.yml`), ZFS
       datasets, Traefik `websecure` router, restic + ZFS scrub integration,
       runner sandbox isolation, and Renovate pin tracking
-- [ ] After deploy: create initial admin account at `https://linkwarden.froeb.se`,
+- [x] After deploy: create initial admin account at `https://linkwarden.froeb.se`,
       then set `linkwarden_disable_registration: true` in
       `group_vars/homelab/vars.yml` and open a follow-up PR
 - [ ] Generate a non-expiring Access Token (*Settings → Access Tokens*) and
