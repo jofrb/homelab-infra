@@ -41,5 +41,15 @@ variable "tunnel_public_hostnames" {
     service            = optional(string)
     origin_server_name = optional(string)
   }))
-  default = []
+  default = [
+    {
+      hostname = "foto.froeb.se"
+    }
+  ]
+}
+
+variable "foto_allowed_countries" {
+  description = "ISO 3166-1 alpha-2 country codes allowed to access foto.<domain> through the Cloudflare WAF."
+  type        = list(string)
+  default     = ["SE"]
 }

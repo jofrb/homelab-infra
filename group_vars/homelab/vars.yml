@@ -176,5 +176,5 @@ reminders_overdue_interval_days: 2
 #   tofu_b2_key_id:             <Backblaze B2 keyID scoped to OpenTofu state bucket>
 #   tofu_b2_app_key:            <Backblaze B2 applicationKey scoped to OpenTofu state bucket>
 #   tofu_state_passphrase:      <strong passphrase for OpenTofu client-side state encryption>
-#   tofu_cloudflare_api_token:  <Cloudflare account API token: Tunnel Edit + Zone Read + DNS Edit on froeb.se>
+#   tofu_cloudflare_api_token:  <Cloudflare account API token: Tunnel Edit + Zone Read + DNS Edit + Zone WAF Edit on froeb.se>
 #   tofu_cloudflare_account_id: <Cloudflare account ID>
