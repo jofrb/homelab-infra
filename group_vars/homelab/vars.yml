@@ -49,8 +49,8 @@ linkwarden_db_name: linkwarden
 linkwarden_db_user: linkwarden
 linkwarden_port: 3002  # 3000 is AdGuard Home, 3001 is Umami
 linkwarden_domain: "linkwarden.{{ traefik_domain }}"
-# Flip to true after creating the initial admin account in the web UI.
-linkwarden_disable_registration: false
+# Public registration disabled after initial admin account creation.
+linkwarden_disable_registration: true
 
 # Knowledge store (TODO item 8): owned by the human login so kb and the Claude Code
 # and Codex sessions on the server can all write to it.
