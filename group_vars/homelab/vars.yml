@@ -1,9 +1,7 @@
 ---
 # Immich
 immich_version: "v4.0.1"
-# Temporary `-upgrade` tag runs pg_upgrade 14 -> 19 on first start; switch to
-# `19-vectorchord1.5.0` once the upgrade is verified on homeserver.
-immich_postgres_version: "19-vectorchord1.5.0-upgrade"
+immich_postgres_version: "19-vectorchord1.5.0"
 immich_valkey_version: "9.2.2-alpine"
 immich_data_dir: /data/photos
 immich_upload_dir: /data  # fixed internal path in the Immich container image
