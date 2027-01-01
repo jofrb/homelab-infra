@@ -24,7 +24,7 @@
         policy: allow
         direction: outgoing
 
-    # Immich binds 127.0.0.1:2283 behind Traefik (immich.froeb.se / foto.froeb.se),
+    # Immich binds 127.0.0.1:2283 behind Traefik (foto.froeb.se),
     # so direct port 2283 access is no longer needed; remove any legacy allow rules.
     - name: Remove legacy direct Immich rules
       community.general.ufw:

@@ -15,10 +15,10 @@
 #   1. playbooks/podman.yml applied first.
 #   2. vault.yml must contain:
 #        traefik_cf_dns_api_token: <Cloudflare account API token>
-#   3. AdGuard Home DNS rewrite (UI): immich.froeb.se -> 192.168.88.6
+#   3. AdGuard Home DNS rewrite (UI): *.froeb.se -> 192.168.88.6
 #
 # Verify (from a LAN machine, before the rewrite exists):
-#   curl -vI --resolve immich.froeb.se:443:192.168.88.6 https://immich.froeb.se
+#   curl -vI --resolve foto.froeb.se:443:192.168.88.6 https://foto.froeb.se
 #
 # Run:
 #   ansible-playbook playbooks/traefik.yml --ask-vault-pass
