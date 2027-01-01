@@ -25,7 +25,7 @@ When picking up work, scan the **In progress** and **Next up** sections.
   update cadence instead. Renovate (`renovate.json`) keeps the client-side pins
   current. Real applies now run inside the pinned Linux container on the server
   itself, resolving the Darwin-vs-Linux controller-runtime parity question.
-- **Immich:** Running via Podman Quadlets (`v4.0.1`, PostgreSQL 19 + VectorChord, Valkey 9), bound to `127.0.0.1:2283` behind Traefik (`https://immich.froeb.se` on LAN/WireGuard, `https://foto.froeb.se` externally via Cloudflare Tunnel)
+- **Immich:** Running via Podman Quadlets (`v4.0.1`, PostgreSQL 19 + VectorChord, Valkey 9), bound to `127.0.0.1:2283` behind Traefik (`https://foto.froeb.se`: full access on LAN/WireGuard via `websecure`, admin UI/APIs blocked externally via Cloudflare Tunnel `tunnel` entrypoint)
   - ZFS datasets: `data/photos` → `/data/photos` (library), `data/immich` → `/data/immich` (postgres + server/ML cache)
   - Podman rootless + Quadlets (systemd `.container` units)
   - Vault credentials in `group_vars/homelab/vault.yml` (ansible-vault encrypted)
@@ -274,7 +274,7 @@ Tasks:
 
 ### 3. Traefik — reverse proxy
 
-- Clean URLs (`immich.froeb.se`, `uptime.froeb.se` etc) instead of raw IPs and ports
+- Clean URLs (`foto.froeb.se`, `adguard.froeb.se`, etc.) instead of raw IPs and ports
 - Names are LAN-only for now: AdGuard rewrites `*.froeb.se` to the server. The
   public name for Immich (`foto.froeb.se`) comes with the tunnel, under the same
   wildcard cert
@@ -318,7 +318,7 @@ Tasks:
   - **Traefik loopback isolation:** dedicated `tunnel` entrypoint bound to `127.0.0.1:8443`
     with `forwardedHeaders.trustedIPs: ["127.0.0.1/32"]` and `http.tls: {}`. Only public
     routers explicitly attached to `tunnel` are reachable externally; LAN-only services
-    (`adguard.froeb.se`, `immich.froeb.se`) stay strictly on `websecure` (`:443`).
+    (`adguard.froeb.se`, `kvm.froeb.se`, `umami.froeb.se`, `linkwarden.froeb.se`) stay strictly on `websecure` (`:443`), while `foto.froeb.se` splits across `websecure` (full access) and `tunnel` (admin UI/APIs blocked).
   - **Split-horizon DNS:** AdGuard's wildcard `*.froeb.se` → `192.168.88.6` keeps LAN and
     WireGuard traffic local to Traefik (full speed, avoids Cloudflare's 100 MB upload
     limit), while external clients resolve public CNAMEs through the tunnel.
@@ -352,14 +352,17 @@ Tasks:
         DNS records (`cloudflare_dns_record` for wildcard `*.froeb.se`, public CNAMEs,
         and iCloud Mail / DMARC records)
 - Phase 3 — Expose Immich (`foto.froeb.se`):
-  - [x] Traefik: add `foto.froeb.se` router attached to `[websecure, tunnel]` pointing to
-        Immich (`http://127.0.0.1:2283`)
+  - [x] Traefik: expose `foto.froeb.se` via split `foto` (`websecure`, full access, owns
+        wildcard `*.froeb.se` cert) and `foto-tunnel` (`tunnel`, admin UI/APIs blocked)
+        routers pointing to Immich (`http://127.0.0.1:2283`), and remove redundant
+        `immich.froeb.se`
   - [x] OpenTofu: route `foto.froeb.se` → `https://127.0.0.1:8443`
         (`origin_server_name: foto.froeb.se`), proxied CNAME
         `foto.froeb.se` → `<tunnel-id>.cfargotunnel.com`, and Cloudflare WAF rules
         (`waf.tf`: geo allowlist `SE` + `/api/auth/login` rate limiting)
   - [ ] Immich Admin UI: set External Domain to `https://foto.froeb.se` so shared album
-        links use the public URL while own LAN/WireGuard traffic keeps using `immich.froeb.se`
+        links use the public URL (LAN/WireGuard clients also use `foto.froeb.se` via
+        AdGuard split-horizon DNS)
 
 ### 5. Monitoring stack — Uptime Kuma + Grafana + Prometheus
 
