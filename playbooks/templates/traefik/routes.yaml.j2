@@ -5,8 +5,11 @@
 
 http:
   routers:
-    immich:
-      rule: "Host(`immich.{{ traefik_domain }}`)"
+    # Immich on LAN and WireGuard (split-horizon via AdGuard, avoiding
+    # Cloudflare's 100 MB upload limit): full access including /admin and
+    # admin APIs. Owns the wildcard *.{{ traefik_domain }} certificate.
+    foto:
+      rule: "Host(`foto.{{ traefik_domain }}`)"
       entryPoints:
         - websecure
       service: immich
@@ -16,14 +19,20 @@ http:
           - main: "{{ traefik_domain }}"
             sans:
               - "*.{{ traefik_domain }}"
-    # Public Immich entrypoint for family access and shared album links.
-    # Attached to both `websecure` (LAN/WireGuard split-horizon via AdGuard,
-    # avoiding Cloudflare's 100 MB upload limit) and `tunnel` (external access
-    # via Cloudflare Tunnel on loopback 127.0.0.1:8443).
-    foto:
-      rule: "Host(`foto.{{ traefik_domain }}`)"
+    # Public Immich entrypoint via Cloudflare Tunnel (127.0.0.1:8443) for
+    # family access and shared album links. Blocks admin/maintenance UI and
+    # admin-only API routes (verified against Immich v4.0.1 controllers) with
+    # case-insensitive regexes so Express case-insensitive routing cannot
+    # bypass them, while keeping normal user, mobile app, and non-admin
+    # /api/server/* endpoints (ping, version, features, config, about, etc.)
+    # reachable.
+    foto-tunnel:
+      rule: >-
+        Host(`foto.{{ traefik_domain }}`) &&
+        !PathRegexp(`(?i)^/(admin|maintenance|auth/register)(/|$)`) &&
+        !PathRegexp(`(?i)^/api/(admin|system-config|system-metadata|jobs|queues|libraries|futo-backups)(/|$)`) &&
+        !PathRegexp(`(?i)^/api/(server/(statistics|license)|auth/admin-sign-up)(/|$)`)
       entryPoints:
-        - websecure
         - tunnel
       service: immich
       tls:
