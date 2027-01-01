@@ -25,7 +25,7 @@ When picking up work, scan the **In progress** and **Next up** sections.
   update cadence instead. Renovate (`renovate.json`) keeps the client-side pins
   current. Real applies now run inside the pinned Linux container on the server
   itself, resolving the Darwin-vs-Linux controller-runtime parity question.
-- **Immich:** Running via Podman Quadlets, accessible at `http://192.168.88.6:2283`
+- **Immich:** Running via Podman Quadlets, bound to `127.0.0.1:2283` behind Traefik (`https://immich.froeb.se` on LAN/WireGuard, `https://foto.froeb.se` externally via Cloudflare Tunnel)
   - ZFS datasets: `data/photos` → `/data/photos` (library), `data/immich` → `/data/immich` (postgres + ML cache)
   - Podman rootless + Quadlets (systemd `.container` units)
   - Vault credentials in `group_vars/homelab/vault.yml` (ansible-vault encrypted)
@@ -302,7 +302,9 @@ Tasks:
       superseded Ansible `community.general.cloudflare_dns` plan — manages wildcard
       `*.froeb.se` → `192.168.88.6`, future tunnel CNAMEs, and the existing iCloud
       Mail / DMARC records via GitOps)
-- [ ] Migrate Immich to sit behind Traefik (close the direct `:2283` publish)
+- [x] Migrate Immich to sit behind Traefik (close the direct `:2283` publish — bound
+      to `127.0.0.1:2283` in `immich-server.container.j2` and legacy port 2283 UFW
+      allow/route rules removed in `playbooks/ufw.yml`)
 
 ### 4. Cloudflare Tunnel — external access
 
