@@ -68,49 +68,69 @@
         mode: "0600"
       diff: false
       no_log: true  # contains DB password and secret key
-      notify: Restart Immich
+      notify:
+        - Restart Immich Postgres
+        - Restart Immich Redis
+        - Restart Immich Machine Learning
+        - Restart Immich Server
 
     - name: Deploy Podman network Quadlet
       ansible.builtin.template:
         src: "{{ playbook_dir }}/templates/immich/immich.network.j2"
         dest: /etc/containers/systemd/immich.network
+        owner: root
+        group: root
         mode: "0644"
       notify: Reload systemd
 
-    - name: Deploy container Quadlets
+    - name: Deploy Immich PostgreSQL container Quadlet
       ansible.builtin.template:
-        src: "{{ playbook_dir }}/templates/immich/{{ item }}.j2"
-        dest: "/etc/containers/systemd/{{ item }}"
+        src: "{{ playbook_dir }}/templates/immich/immich-postgres.container.j2"
+        dest: /etc/containers/systemd/immich-postgres.container
+        owner: root
+        group: root
         mode: "0644"
-      loop:
-        - immich-postgres.container
-        - immich-redis.container
-        - immich-machine-learning.container
-        - immich-server.container
-      notify: Reload systemd
+      notify:
+        - Reload systemd
+        - Restart Immich Postgres
 
-  handlers:
-    - name: Reload systemd
-      ansible.builtin.systemd:
-        daemon_reload: true
-      listen: Reload systemd
+    - name: Deploy Immich Redis container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/immich/immich-redis.container.j2"
+        dest: /etc/containers/systemd/immich-redis.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Immich Redis
 
-    - name: Restart Immich
-      ansible.builtin.systemd:
-        name: "{{ item }}"
-        state: restarted
-      loop:
-        - immich-postgres.service
-        - immich-redis.service
-        - immich-machine-learning.service
-        - immich-server.service
-      listen: Restart Immich
+    - name: Deploy Immich machine learning container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/immich/immich-machine-learning.container.j2"
+        dest: /etc/containers/systemd/immich-machine-learning.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Immich Machine Learning
 
-- name: Enable and start Immich services
-  hosts: homelab
-  become: true
+    - name: Deploy Immich server container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/immich/immich-server.container.j2"
+        dest: /etc/containers/systemd/immich-server.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Immich Server
 
-  tasks:
+    # Quadlet units only exist after the generator runs, so reload before starting.
+    - name: Apply pending systemd reload/restart
+      ansible.builtin.meta: flush_handlers
+
     - name: Enable and start Immich services
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -121,3 +141,46 @@
         - immich-redis.service
         - immich-machine-learning.service
         - immich-server.service
+      # In --check the Quadlets aren't generated yet on first deploy, so the
+      # units don't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Wait for Immich server to become ready
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/server/ping
+        status_code: 200
+      register: immich_ready
+      until: immich_ready.status == 200
+      retries: 60
+      delay: 2
+      changed_when: false
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart Immich Postgres
+      ansible.builtin.systemd:
+        name: immich-postgres.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Immich Redis
+      ansible.builtin.systemd:
+        name: immich-redis.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Immich Machine Learning
+      ansible.builtin.systemd:
+        name: immich-machine-learning.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Immich Server
+      ansible.builtin.systemd:
+        name: immich-server.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"

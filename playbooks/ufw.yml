@@ -24,12 +24,15 @@
         policy: allow
         direction: outgoing
 
-    - name: Allow Immich from trusted networks
+    # Immich binds 127.0.0.1:2283 behind Traefik (immich.froeb.se / foto.froeb.se),
+    # so direct port 2283 access is no longer needed; remove any legacy allow rules.
+    - name: Remove legacy direct Immich rules
       community.general.ufw:
         rule: allow
         port: "2283"
         proto: tcp
         src: "{{ item }}"
+        delete: true
       loop: "{{ allowed_networks }}"
 
     - name: Allow AdGuard Home DNS from LAN and WireGuard
@@ -72,10 +75,13 @@
         proto: any
         src: "10.89.0.0/16"
 
-    - name: Allow forwarding of Podman-published ports to containers
+    # Podman-published ports now bind 127.0.0.1 only (reached by host-networked
+    # Traefik over OUTPUT rather than FORWARD), so remove the legacy route rule.
+    - name: Remove legacy Podman port 2283 forwarding rule
       community.general.ufw:
         rule: allow
         route: true
         proto: tcp
         dest: "10.89.0.0/16"
         port: "2283"
+        delete: true
