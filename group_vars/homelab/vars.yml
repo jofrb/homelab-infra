@@ -1,8 +1,12 @@
 ---
 # Immich
-immich_version: release
+immich_version: "v4.0.1"
+# Temporary `-upgrade` tag runs pg_upgrade 14 -> 19 on first start; switch to
+# `19-vectorchord1.5.0` once the upgrade is verified on homeserver.
+immich_postgres_version: "19-vectorchord1.5.0-upgrade"
+immich_valkey_version: "9.2.2-alpine"
 immich_data_dir: /data/photos
-immich_upload_dir: /usr/src/app/upload  # fixed internal path in the Immich container image
+immich_upload_dir: /data  # fixed internal path in the Immich container image
 immich_app_dir: /data/immich
 immich_db_name: immich
 immich_db_user: immich
@@ -159,7 +163,6 @@ reminders_overdue_interval_days: 2
 # Create with: ansible-vault create group_vars/homelab/vault.yml
 # Required keys:
 #   immich_db_password:         <strong password>
-#   immich_secret_key:          <random 32+ char string, e.g. openssl rand -hex 32>
 #   restic_b2_account_id:       <B2 application key ID>
 #   restic_b2_account_key:      <B2 application key>
 #   restic_repository_password: <strong passphrase, e.g. openssl rand -base64 32>

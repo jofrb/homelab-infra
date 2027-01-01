@@ -1,19 +1,20 @@
 [Unit]
-Description=Immich Redis
+Description=Immich Valkey
 After=network-online.target
 
 [Container]
-Image=docker.io/redis:6.2-alpine
+Image=docker.io/valkey/valkey:{{ immich_valkey_version }}
 ContainerName=immich-redis
 HostName=immich-redis
 Network=immich.network
-HealthCmd=redis-cli ping || exit 1
+HealthCmd=valkey-cli ping || exit 1
 HealthInterval=30s
 HealthRetries=5
 HealthTimeout=5s
 
 [Service]
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

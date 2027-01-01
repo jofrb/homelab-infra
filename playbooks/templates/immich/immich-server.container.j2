@@ -9,14 +9,20 @@ ContainerName=immich-server
 HostName=immich-server
 EnvironmentFile=/etc/immich/immich.env
 Volume={{ immich_data_dir }}:{{ immich_upload_dir }}
+Volume={{ immich_app_dir }}/cache:/cache
 Volume=/etc/localtime:/etc/localtime:ro
 Network=immich.network
 # Loopback only: Traefik proxies HTTPS traffic from websecure (LAN/WireGuard)
 # and tunnel (foto.froeb.se). No UFW rule is needed.
 PublishPort=127.0.0.1:2283:2283
+HealthCmd=immich-healthcheck
+HealthInterval=30s
+HealthRetries=5
+HealthTimeout=5s
 
 [Service]
 Restart=always
+RestartSec=5
 TimeoutStartSec=900
 
 [Install]
