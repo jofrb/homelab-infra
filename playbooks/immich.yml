@@ -2,18 +2,29 @@
 # Deploy Immich via Podman Quadlets.
 #
 # Prerequisites:
-#   1. Run playbooks/podman.yml first.
-#   2. Create vault: ansible-vault create group_vars/homelab_vault.yml
-#      with keys: immich_db_password, immich_secret_key
+#   1. Run playbooks/zfs.yml and playbooks/podman.yml first.
+#   2. vault.yml must contain:
+#        immich_db_password: <strong password>
 #
 # Run:
-#   ansible-playbook playbooks/immich.yml --ask-vault-pass
+#   make playbook PLAYBOOK=playbooks/immich.yml
 
 - name: Deploy Immich
   hosts: homelab
   become: true
 
   tasks:
+    - name: Require Immich secrets in the vault
+      ansible.builtin.assert:
+        that:
+          - immich_db_password is defined
+        fail_msg: >-
+          Missing Immich vault key (immich_db_password) in
+          group_vars/homelab/vault.yml
+        quiet: true
+
+    # Omit owner/group on container-managed data dirs (Postgres chowns its data
+    # directory on startup; forcing root here would cause drift).
     - name: Create Immich app directories
       ansible.builtin.file:
         path: "{{ item }}"
@@ -22,6 +33,7 @@
       loop:
         - "{{ immich_app_dir }}/postgres"
         - "{{ immich_app_dir }}/model-cache"
+        - "{{ immich_app_dir }}/cache"
 
     - name: Create Immich upload subdirectories
       ansible.builtin.file:
@@ -67,10 +79,9 @@
         group: root
         mode: "0600"
       diff: false
-      no_log: true  # contains DB password and secret key
+      no_log: true  # contains DB password
       notify:
         - Restart Immich Postgres
-        - Restart Immich Redis
         - Restart Immich Machine Learning
         - Restart Immich Server
 
@@ -94,7 +105,7 @@
         - Reload systemd
         - Restart Immich Postgres
 
-    - name: Deploy Immich Redis container Quadlet
+    - name: Deploy Immich Valkey container Quadlet
       ansible.builtin.template:
         src: "{{ playbook_dir }}/templates/immich/immich-redis.container.j2"
         dest: /etc/containers/systemd/immich-redis.container
@@ -151,8 +162,8 @@
         status_code: 200
       register: immich_ready
       until: immich_ready.status == 200
-      retries: 60
-      delay: 2
+      retries: 90
+      delay: 5
       changed_when: false
       when: not ansible_check_mode
 
