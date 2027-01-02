@@ -1,0 +1,11 @@
+# Apprise notification routing (managed by Ansible; do not edit on the host).
+# Config ID: {{ apprise_config_id }}
+#
+# Tags:
+#   - photos:  Immich shared album and photo notifications
+#   - homelab: General homelab notifications
+urls:
+  - ntfys://ntfy.sh/{{ immich_ntfy_topic }}:
+      - tag: photos
+  - ntfys://ntfy.sh/{{ ntfy_topic }}:
+      - tag: homelab

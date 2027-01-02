@@ -2,9 +2,10 @@
 # Deploy Immich via Podman Quadlets.
 #
 # Prerequisites:
-#   1. Run playbooks/zfs.yml and playbooks/podman.yml first.
+#   1. Run playbooks/zfs.yml, playbooks/podman.yml, and playbooks/apprise.yml first.
 #   2. vault.yml must contain:
-#        immich_db_password: <strong password>
+#        immich_db_password:     <strong password>
+#        apprise_admin_password: <Apprise admin password for Immich notifications>
 #
 # Run:
 #   make playbook PLAYBOOK=playbooks/immich.yml
@@ -18,9 +19,10 @@
       ansible.builtin.assert:
         that:
           - immich_db_password is defined
+          - apprise_admin_password is defined
         fail_msg: >-
-          Missing Immich vault key (immich_db_password) in
-          group_vars/homelab/vault.yml
+          Missing Immich vault keys (immich_db_password,
+          apprise_admin_password) in group_vars/homelab/vault.yml
         quiet: true
 
     # Omit owner/group on container-managed data dirs (Postgres chowns its data
@@ -79,7 +81,7 @@
         group: root
         mode: "0600"
       diff: false
-      no_log: true  # contains DB password
+      no_log: true  # contains DB and Apprise passwords
       notify:
         - Restart Immich Postgres
         - Restart Immich Machine Learning

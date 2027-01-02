@@ -9,6 +9,17 @@ immich_app_dir: /data/immich
 immich_db_name: immich
 immich_db_user: immich
 
+# Apprise (self-hosted notification gateway, Podman Quadlet)
+apprise_version: "2.5.0"
+apprise_app_dir: /data/apprise
+apprise_port: 8000
+apprise_domain: "apprise.{{ traefik_domain }}"
+apprise_admin_user: admin
+apprise_config_id: homelab
+apprise_uid: 1000
+apprise_gid: 1000
+apprise_timezone: Europe/Stockholm
+
 # AdGuard Home (host networking: DNS on LAN IP, web UI on 127.0.0.1 behind Traefik).
 # Config lives in the ansible-vault encrypted file playbooks/files/adguard/AdGuardHome.yaml
 # (`make adguard-pull`, `make adguard-diff`, `make edit-adguard`) so the admin password
@@ -161,6 +172,9 @@ reminders_overdue_interval_days: 2
 # Create with: ansible-vault create group_vars/homelab/vault.yml
 # Required keys:
 #   immich_db_password:         <strong password>
+#   immich_ntfy_topic:          <dedicated ntfy.sh topic for Immich photo/album notifications>
+#   apprise_admin_password:     <strong password for Apprise API/Web UI admin login, e.g. openssl rand -hex 24>
+#   apprise_web_auth_secret:    <random 32+ char string for Apprise Web UI session cookies, e.g. openssl rand -hex 32>
 #   restic_b2_account_id:       <B2 application key ID>
 #   restic_b2_account_key:      <B2 application key>
 #   restic_repository_password: <strong passphrase, e.g. openssl rand -base64 32>

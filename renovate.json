@@ -46,6 +46,14 @@
     },
     {
       "customType": "regex",
+      "description": "Apprise container image tag pinned in group_vars/homelab/vars.yml",
+      "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
+      "matchStrings": ["apprise_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
+      "depNameTemplate": "caronc/apprise",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "AdGuard Home container image tag pinned in group_vars/homelab/vars.yml",
       "managerFilePatterns": ["/^group_vars\\/homelab\\/vars\\.yml$/"],
       "matchStrings": ["adguard_version:\\s*[\"']?(?<currentValue>v?[0-9][^\\s\"'#]*)[\"']?"],
@@ -191,6 +199,13 @@
       "matchDatasources": ["docker"],
       "matchDepNames": ["getmeili/meilisearch"],
       "matchUpdateTypes": ["major", "minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Apprise major bumps may change API auth or stateful config behavior — manual review via the dependency dashboard",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["caronc/apprise"],
+      "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     }
   ]
