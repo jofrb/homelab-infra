@@ -1,0 +1,143 @@
+---
+# Deploy Apprise Server (caronc/apprise) via Podman Quadlet.
+#
+# Apprise runs on its own Podman network (apprise.network) so other containers
+# (such as Immich) can reach it internally at http://apprise:8000 without
+# going through host loopback. It also binds 127.0.0.1:{{ apprise_port }}
+# (loopback only, no UFW rules) so Traefik can expose the Web UI over HTTPS at
+# https://{{ apprise_domain }} on LAN and WireGuard.
+#
+# Stateful mode (`APPRISE_STATEFUL_MODE=simple`) reads the Ansible-managed YAML
+# routing config at {{ apprise_app_dir }}/config/{{ apprise_config_id }}.yml
+# (tags: `photos`, `homelab`). Built-in Apprise authentication protects both
+# the HTTP API (Basic Auth) and the Web UI (signed session cookies).
+#
+# Prerequisites:
+#   1. playbooks/zfs.yml and playbooks/podman.yml applied first.
+#   2. vault.yml must contain:
+#        apprise_admin_password:  <strong password, e.g. openssl rand -hex 24>
+#        apprise_web_auth_secret: <random secret, e.g. openssl rand -hex 32>
+#        immich_ntfy_topic:       <dedicated ntfy.sh topic for Immich alerts>
+#        ntfy_topic:              <general homelab ntfy.sh topic>
+#
+# Run:
+#   make playbook PLAYBOOK=playbooks/apprise.yml
+
+- name: Deploy Apprise
+  hosts: homelab
+  become: true
+
+  tasks:
+    - name: Require Apprise secrets in the vault
+      ansible.builtin.assert:
+        that:
+          - apprise_admin_password is defined
+          - apprise_web_auth_secret is defined
+          - immich_ntfy_topic is defined
+          - ntfy_topic is defined
+        fail_msg: >-
+          Missing Apprise vault keys (apprise_admin_password,
+          apprise_web_auth_secret, immich_ntfy_topic, ntfy_topic) in
+          group_vars/homelab/vault.yml
+        quiet: true
+
+    # Apprise's entrypoint drops privileges and chowns /config and /attach to
+    # PUID:PGID on startup; match those IDs here to prevent ownership drift.
+    - name: Create Apprise persistent data directories
+      ansible.builtin.file:
+        path: "{{ apprise_app_dir }}/{{ item }}"
+        state: directory
+        owner: "{{ apprise_uid }}"
+        group: "{{ apprise_gid }}"
+        mode: "0700"
+      loop:
+        - config
+        - attach
+
+    - name: Create /etc/apprise
+      ansible.builtin.file:
+        path: /etc/apprise
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Deploy Apprise environment file
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/apprise/apprise.env.j2"
+        dest: /etc/apprise/apprise.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      no_log: true  # contains Apprise admin password and web auth secret
+      notify: Restart Apprise
+
+    - name: Deploy Apprise notification routing config
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/apprise/config.yml.j2"
+        dest: "{{ apprise_app_dir }}/config/{{ apprise_config_id }}.yml"
+        owner: "{{ apprise_uid }}"
+        group: "{{ apprise_gid }}"
+        mode: "0600"
+      diff: false
+      no_log: true  # contains secret ntfy.sh topic URLs
+
+    - name: Deploy Apprise Podman network Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/apprise/apprise.network.j2"
+        dest: /etc/containers/systemd/apprise.network
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Deploy Apprise container Quadlet
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/apprise/apprise.container.j2"
+        dest: /etc/containers/systemd/apprise.container
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Apprise
+
+    # Quadlet units only exist after the generator runs, so reload before starting.
+    - name: Apply pending systemd reload/restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start Apprise service
+      ansible.builtin.systemd:
+        name: apprise.service
+        enabled: true
+        state: started
+      # In --check the Quadlet isn't generated yet on first deploy, so the
+      # unit doesn't exist and this would fail.
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Wait for Apprise API to become ready
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ apprise_port }}/status"
+        url_username: "{{ apprise_admin_user }}"
+        url_password: "{{ apprise_admin_password }}"
+        force_basic_auth: true
+        status_code: 200
+      register: apprise_ready
+      until: apprise_ready.status == 200
+      retries: 60
+      delay: 2
+      changed_when: false
+      no_log: true  # contains Apprise admin password
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart Apprise
+      ansible.builtin.systemd:
+        name: apprise.service
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"

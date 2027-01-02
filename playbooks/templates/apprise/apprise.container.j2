@@ -1,0 +1,30 @@
+[Unit]
+Description=Apprise Notification Server
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=docker.io/caronc/apprise:{{ apprise_version }}
+ContainerName=apprise
+HostName=apprise
+EnvironmentFile=/etc/apprise/apprise.env
+Volume={{ apprise_app_dir }}/config:/config
+Volume={{ apprise_app_dir }}/attach:/attach
+Volume=/etc/localtime:/etc/localtime:ro
+Network=apprise.network
+# Loopback only: Traefik proxies HTTPS traffic from websecure (LAN/WireGuard).
+# Containers on apprise.network reach Apprise directly at http://apprise:8000.
+# No UFW rule is needed.
+PublishPort=127.0.0.1:{{ apprise_port }}:8000
+HealthCmd=python3 -c "import base64, os, urllib.request; creds = (os.environ['APPRISE_USER'] + ':' + os.environ['APPRISE_PASSWORD']).encode(); req = urllib.request.Request('http://127.0.0.1:8000/status', headers={'Authorization': 'Basic ' + base64.b64encode(creds).decode()}); urllib.request.urlopen(req, timeout=4)"
+HealthInterval=30s
+HealthRetries=5
+HealthTimeout=5s
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

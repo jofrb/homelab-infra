@@ -13,6 +13,8 @@
   import_playbook: playbooks/zfs.yml
 - name: Install Podman
   import_playbook: playbooks/podman.yml
+- name: Deploy Apprise
+  import_playbook: playbooks/apprise.yml
 - name: Deploy Immich
   import_playbook: playbooks/immich.yml
 - name: Deploy AdGuard Home

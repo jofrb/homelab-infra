@@ -81,6 +81,14 @@ http:
       service: linkwarden
       tls:
         certResolver: letsencrypt
+    # Apprise notification server — LAN and WireGuard only.
+    apprise:
+      rule: "Host(`{{ apprise_domain }}`)"
+      entryPoints:
+        - websecure
+      service: apprise
+      tls:
+        certResolver: letsencrypt
 
   services:
     immich:
@@ -104,6 +112,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://127.0.0.1:{{ linkwarden_port }}"
+    apprise:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:{{ apprise_port }}"
 
   serversTransports:
     # NanoKVM Pro serves HTTPS with a self-signed cert (CN=localhost) and

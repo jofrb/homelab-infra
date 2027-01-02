@@ -1,7 +1,8 @@
 [Unit]
 Description=Immich server
-After=network-online.target immich-postgres.service immich-redis.service
+After=network-online.target immich-postgres.service immich-redis.service apprise.service
 Requires=immich-postgres.service immich-redis.service
+Wants=apprise.service
 
 [Container]
 Image=ghcr.io/immich-app/immich-server:{{ immich_version }}
@@ -12,6 +13,7 @@ Volume={{ immich_data_dir }}:{{ immich_upload_dir }}
 Volume={{ immich_app_dir }}/cache:/cache
 Volume=/etc/localtime:/etc/localtime:ro
 Network=immich.network
+Network=apprise.network
 # Loopback only: Traefik proxies HTTPS traffic from websecure (LAN/WireGuard)
 # and tunnel (foto.froeb.se). No UFW rule is needed.
 PublishPort=127.0.0.1:2283:2283
