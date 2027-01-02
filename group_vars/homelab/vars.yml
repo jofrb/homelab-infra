@@ -36,7 +36,7 @@ adguard_allowed_networks:
   - "{{ wireguard_network }}"
 
 # Umami (self-hosted web analytics, Podman Quadlets)
-umami_version: "3.5.1"
+umami_version: "3.6.0"
 umami_postgres_version: "17.12-alpine"
 umami_app_dir: /data/umami
 umami_db_name: umami
