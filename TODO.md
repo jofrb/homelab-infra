@@ -816,7 +816,7 @@ Tasks:
       Traefik `websecure` router, Immich v4 `IMMICH_CONFIG_NOTIFICATIONS_APPRISE_*`
       wiring + `apprise.network` attachment, runner sandbox isolation
       (`-/etc/apprise`), and Renovate pin tracking
-- [ ] After deploy: verify `apprise` container is `healthy`, confirm Immich
+- [x] After deploy: verify `apprise` container is `healthy`, confirm Immich
       **Administration → Settings → Notification Settings → Apprise → Test
       connection** succeeds, and enable server-config tag `photos` under
       **User Settings → Notifications → Apprise** and verify delivery on the
