@@ -37,7 +37,7 @@ adguard_allowed_networks:
 
 # Umami (self-hosted web analytics, Podman Quadlets)
 umami_version: "3.5.1"
-umami_postgres_version: "17.12-alpine"
+umami_postgres_version: "19.0-alpine"
 umami_app_dir: /data/umami
 umami_db_name: umami
 umami_db_user: umami
@@ -55,7 +55,7 @@ umami_websites:
 
 # Linkwarden (self-hosted bookmark & archive manager, Podman Quadlets)
 linkwarden_version: "v2.18.0"
-linkwarden_postgres_version: "16.16-alpine"
+linkwarden_postgres_version: "19.0-alpine"
 linkwarden_meilisearch_version: "v1.13.3"
 linkwarden_app_dir: /data/linkwarden
 linkwarden_db_name: linkwarden
