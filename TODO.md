@@ -25,10 +25,11 @@ When picking up work, scan the **In progress** and **Next up** sections.
   update cadence instead. Renovate (`renovate.json`) keeps the client-side pins
   current. Real applies now run inside the pinned Linux container on the server
   itself, resolving the Darwin-vs-Linux controller-runtime parity question.
-- **Immich:** Running via Podman Quadlets (`v4.0.1`, PostgreSQL 19 + VectorChord, Valkey 9), bound to `127.0.0.1:2283` behind Traefik (`https://foto.froeb.se`: full access on LAN/WireGuard via `websecure`, admin UI/APIs blocked externally via Cloudflare Tunnel `tunnel` entrypoint)
+- **Immich:** Running via Podman Quadlets (`v4.0.1`, PostgreSQL 19 + VectorChord, Valkey 9), bound to `127.0.0.1:2283` behind Traefik (`https://foto.froeb.se`: full access on LAN/WireGuard via `websecure`, admin UI/APIs blocked externally via Cloudflare Tunnel `tunnel` entrypoint), wired to Apprise over `apprise.network` for notifications
   - ZFS datasets: `data/photos` → `/data/photos` (library), `data/immich` → `/data/immich` (postgres + server/ML cache)
   - Podman rootless + Quadlets (systemd `.container` units)
   - Vault credentials in `group_vars/homelab/vault.yml` (ansible-vault encrypted)
+- **Apprise:** Running via Podman Quadlet (`caronc/apprise:2.5.0`) on `apprise.network` (`http://apprise:8000` internally) and `127.0.0.1:8000` behind Traefik (`https://apprise.froeb.se` on LAN/WireGuard) with built-in authentication and Ansible-managed tagged `ntfy.sh` routing (`data/apprise` → `/data/apprise`)
 
 ## Done
 
@@ -793,6 +794,33 @@ Tasks:
       `group_vars/homelab/vars.yml` and open a follow-up PR
 - [ ] Generate a non-expiring Access Token (*Settings → Access Tokens*) and
       configure Floccus (`https://linkwarden.froeb.se/`) + Linkwarden extension
+
+### 25. Apprise — self-hosted notification gateway
+
+- Self-hosted Apprise Server (`docker.io/caronc/apprise:2.5.0`) providing
+  tag-based notification routing to `ntfy.sh` for Immich v4 and future homelab
+  services
+- Podman Quadlet on dedicated `apprise.network` (joined by `immich-server` so
+  Immich reaches `http://apprise:8000` directly), plus loopback `127.0.0.1:8000`
+  behind Traefik at `https://apprise.froeb.se` (LAN + WireGuard only)
+- Stateful mode (`APPRISE_STATEFUL_MODE=simple`) on ZFS dataset `data/apprise`
+  (`/data/apprise/config/homelab.yml` managed by Ansible with tags `photos` →
+  dedicated `immich_ntfy_topic` and `homelab` → `ntfy_topic`), protected by
+  built-in Apprise authentication (`APPRISE_AUTH_REQUIRED=yes`, HTTP Basic Auth
+  for API callers and signed session cookies for the Web UI)
+- [x] Add `apprise_admin_password`, `apprise_web_auth_secret`, and
+      `immich_ntfy_topic` to `group_vars/homelab/vault.yml` (separate commit
+      before the playbook commit)
+- [x] Playbook: deploy Apprise (`playbooks/apprise.yml`, imported before
+      `playbooks/immich.yml` in `site.yml`), ZFS dataset `data/apprise`,
+      Traefik `websecure` router, Immich v4 `IMMICH_CONFIG_NOTIFICATIONS_APPRISE_*`
+      wiring + `apprise.network` attachment, runner sandbox isolation
+      (`-/etc/apprise`), and Renovate pin tracking
+- [ ] After deploy: verify `apprise` container is `healthy`, confirm Immich
+      **Administration → Settings → Notification Settings → Apprise → Test
+      connection** succeeds, and enable server-config tag `photos` under
+      **User Settings → Notifications → Apprise** and verify delivery on the
+      `immich_ntfy_topic` channel in `ntfy.sh`
 
 ## Backlog / polish
 
