@@ -135,7 +135,7 @@
       "managerFilePatterns": ["/(^|/)Dockerfile$/", "/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
       "matchStrings": [
         "ARG OPENTOFU_VERSION=(?<currentValue>[0-9][^\\s#]*)",
-        "tofu_version:\\s*[\"']?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"
+        "tofu_version:\\s*[\"']?v?(?<currentValue>[0-9][^\\s\"'#]*)[\"']?"
       ],
       "depNameTemplate": "opentofu/opentofu",
       "datasourceTemplate": "github-releases",
@@ -160,6 +160,12 @@
       "matchManagers": ["github-actions"],
       "matchDepNames": ["python"],
       "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "CI's setup-opentofu version moves with the Dockerfile binary and its pinned sha256 checksums via the custom regex manager",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["opentofu"],
       "enabled": false
     },
     {
